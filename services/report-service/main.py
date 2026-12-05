@@ -1,0 +1,243 @@
+"""
+Report Service — FastAPI (Python 3.12)
+Generates operational, clinical, and financial reports.
+Exports to PDF/Excel and stores in MinIO.
+"""
+
+import io
+import logging
+from datetime import date, timedelta
+from contextlib import asynccontextmanager
+from typing import Optional
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query, Header
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from pydantic_settings import BaseSettings
+from sqlalchemy import create_engine, text
+from minio import Minio
+from minio.error import S3Error
+from reportlab.lib.pagesizes import A4
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib import colors
+from prometheus_fastapi_instrumentator import Instrumentator
+
+class Settings(BaseSettings):
+    mysql_url: str = "mysql+pymysql://zaqsa:ZaqsaPass!@mysql:3306/zaqsa_db"
+    redis_url: str = "redis://:ZaqsaRedis!@redis:6379"
+    minio_endpoint: str = "minio:9000"
+    minio_access_key: str = "zaqsa"
+    minio_secret_key: str = "ZaqsaMinio!"
+    minio_bucket: str = "zaqsa-reports"
+    class Config:
+        env_file = ".env"
+
+settings = Settings()
+logger = logging.getLogger("report-service")
+logging.basicConfig(level=logging.INFO)
+
+engine = create_engine(settings.mysql_url, pool_pre_ping=True, pool_size=5)
+minio_client = Minio(
+    settings.minio_endpoint.replace("http://", "").replace("https://", ""),
+    access_key=settings.minio_access_key,
+    secret_key=settings.minio_secret_key,
+    secure=settings.minio_endpoint.startswith("https://"),
+)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Ensure MinIO bucket exists
+    try:
+        if not minio_client.bucket_exists(settings.minio_bucket):
+            minio_client.make_bucket(settings.minio_bucket)
+    except S3Error as e:
+        logger.warning(f"MinIO bucket init: {e}")
+    yield
+
+app = FastAPI(title="ZAQSA Report Service", version="1.0.0", lifespan=lifespan)
+Instrumentator().instrument(app).expose(app)
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+def run_query(sql: str, params: dict) -> pd.DataFrame:
+    with engine.connect() as conn:
+        return pd.read_sql(text(sql), conn, params=params)
+
+def df_to_pdf_bytes(title: str, df: pd.DataFrame) -> bytes:
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4)
+    styles = getSampleStyleSheet()
+    elements = [Paragraph(title, styles['Title'])]
+    if df.empty:
+        elements.append(Paragraph("No data found.", styles['Normal']))
+    else:
+        data = [df.columns.tolist()] + df.astype(str).values.tolist()
+        t = Table(data, repeatRows=1)
+        t.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1a73e8')),
+            ('TEXTCOLOR',  (0, 0), (-1, 0), colors.white),
+            ('FONTSIZE',   (0, 0), (-1, 0), 9),
+            ('FONTSIZE',   (0, 1), (-1, -1), 8),
+            ('GRID',       (0, 0), (-1, -1), 0.5, colors.grey),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8f9fa')]),
+        ]))
+        elements.append(t)
+    doc.build(elements)
+    return buf.getvalue()
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+@app.get("/health")
+async def health():
+    return {"status": "UP", "service": "report-service"}
+
+@app.get("/reports/revenue-summary")
+async def revenue_summary(
+    from_date: Optional[date] = Query(default=None),
+    to_date: Optional[date]   = Query(default=None),
+    branch_id: Optional[int] = Query(default=None),
+    format: str     = Query(default="json", regex="^(json|excel|pdf)$"),
+    x_tenant_id: str = Header(...),
+):
+    today = date.today()
+    effective_from = from_date or (today - timedelta(days=30))
+    effective_to = to_date or today
+    sql = """
+        SELECT
+            DATE(i.issued_at)           AS invoice_date,
+            COALESCE(b.name, 'Main Branch') AS branch,
+            COUNT(DISTINCT i.id)        AS invoice_count,
+            ROUND(COALESCE(SUM(i.gross_amount), 0), 2) AS gross_total,
+            ROUND(COALESCE(SUM(i.paid_amount), 0), 2)  AS collected,
+            ROUND(COALESCE(SUM(i.balance_due), 0), 2)  AS outstanding,
+            i.payer_type
+        FROM zaqsa_billing.invoices i
+        LEFT JOIN zaqsa_db.branches b
+          ON b.id = CAST(CONV(RIGHT(HEX(i.branch_id), 12), 16, 10) AS UNSIGNED)
+        WHERE CAST(CONV(RIGHT(HEX(i.tenant_id), 12), 16, 10) AS UNSIGNED) = :tenant_id
+          AND DATE(i.issued_at) BETWEEN :from_date AND :to_date
+          AND (:branch_id IS NULL OR CAST(CONV(RIGHT(HEX(i.branch_id), 12), 16, 10) AS UNSIGNED) = :branch_id)
+          AND i.status NOT IN ('CANCELLED')
+        GROUP BY DATE(i.issued_at), COALESCE(b.name, 'Main Branch'), i.payer_type
+        ORDER BY invoice_date DESC
+    """
+    df = run_query(sql, {"tenant_id": int(x_tenant_id), "from_date": effective_from,
+                          "to_date": effective_to, "branch_id": branch_id})
+    if format == "json":
+        return df.to_dict(orient="records")
+    elif format == "excel":
+        buf = io.BytesIO()
+        df.to_excel(buf, index=False)
+        buf.seek(0)
+        return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                 headers={"Content-Disposition": "attachment; filename=revenue_summary.xlsx"})
+    else:
+        pdf_bytes = df_to_pdf_bytes("Revenue Summary", df)
+        return StreamingResponse(io.BytesIO(pdf_bytes), media_type="application/pdf",
+                                 headers={"Content-Disposition": "attachment; filename=revenue_summary.pdf"})
+
+@app.get("/reports/bed-occupancy")
+async def bed_occupancy(
+    report_date: Optional[date] = Query(default=None),
+    branch_id: Optional[int] = Query(default=None),
+    x_tenant_id: str = Header(...),
+):
+    ipd_sql = """
+        SELECT
+            w.name                     AS ward,
+            w.ward_type,
+            COUNT(b.id)                AS total_beds,
+            SUM(b.status = 'OCCUPIED') AS occupied,
+            SUM(b.status = 'AVAILABLE') AS available,
+            ROUND(SUM(b.status = 'OCCUPIED') / COUNT(b.id) * 100, 1) AS occupancy_pct
+        FROM zaqsa_ipd.beds b
+        JOIN zaqsa_ipd.wards w ON w.id = b.ward_id
+        WHERE CAST(w.tenant_id AS UNSIGNED) = :tenant_id
+          AND (:branch_id IS NULL OR CAST(b.branch_id AS UNSIGNED) = :branch_id)
+          AND b.is_active = 1
+        GROUP BY w.name, w.ward_type
+        ORDER BY occupancy_pct DESC
+    """
+    try:
+        df = run_query(ipd_sql, {"tenant_id": int(x_tenant_id), "branch_id": branch_id})
+        if not df.empty:
+            return df.to_dict(orient="records")
+    except Exception as e:
+        logger.warning(f"IPD bed occupancy fallback to zaqsa_db: {e}")
+
+    legacy_sql = """
+        SELECT
+            w.name                     AS ward,
+            w.ward_type,
+            COUNT(b.id)                AS total_beds,
+            SUM(b.status = 'OCCUPIED') AS occupied,
+            SUM(b.status = 'AVAILABLE') AS available,
+            ROUND(SUM(b.status = 'OCCUPIED') / COUNT(b.id) * 100, 1) AS occupancy_pct
+        FROM beds b
+        JOIN wards w ON w.id = b.ward_id
+        JOIN branches br ON br.id = b.branch_id
+        WHERE br.tenant_id = :tenant_id
+          AND (:branch_id IS NULL OR b.branch_id = :branch_id)
+          AND b.is_active = 1
+        GROUP BY w.name, w.ward_type
+        ORDER BY occupancy_pct DESC
+    """
+    df = run_query(legacy_sql, {"tenant_id": int(x_tenant_id), "branch_id": branch_id})
+    return df.to_dict(orient="records")
+
+@app.get("/reports/opd-statistics")
+async def opd_statistics(
+    from_date: Optional[date] = Query(default=None),
+    to_date: Optional[date]   = Query(default=None),
+    x_tenant_id: str = Header(...),
+):
+    today = date.today()
+    effective_from = from_date or (today - timedelta(days=30))
+    effective_to = to_date or (today + timedelta(days=30))
+    sql = """
+        SELECT
+            DATE(a.appointment_date)         AS visit_date,
+            COALESCE(d.name, CONCAT('Dept #', a.department_id)) AS department,
+            COUNT(*)                         AS total_appointments,
+            SUM(a.status = 'COMPLETED')      AS completed,
+            SUM(a.status = 'NO_SHOW')        AS no_show,
+            SUM(a.status = 'CANCELLED')      AS cancelled
+        FROM zaqsa_appointments.appointments a
+        LEFT JOIN zaqsa_db.departments d ON d.id = a.department_id
+        WHERE CAST(a.tenant_id AS UNSIGNED) = :tenant_id
+          AND a.appointment_date BETWEEN :from_date AND :to_date
+        GROUP BY DATE(a.appointment_date), COALESCE(d.name, CONCAT('Dept #', a.department_id))
+        ORDER BY visit_date DESC
+    """
+    df = run_query(sql, {"tenant_id": int(x_tenant_id), "from_date": effective_from, "to_date": effective_to})
+    return df.to_dict(orient="records")
+
+@app.get("/reports/pharmacy-stock-alert")
+async def stock_alert(
+    x_tenant_id: str = Header(...),
+):
+    """Items at or below reorder level across all locations."""
+    sql = """
+        SELECT
+            sl.name                AS location,
+            si.item_name,
+            si.batch_number,
+            si.expiry_date,
+            si.quantity,
+            dm.reorder_level,
+            CASE
+                WHEN si.expiry_date <= CURDATE() + INTERVAL 30 DAY THEN 'EXPIRY_SOON'
+                WHEN si.quantity <= dm.reorder_level                THEN 'REORDER_NEEDED'
+                ELSE 'OK'
+            END                    AS alert_type
+        FROM stock_items si
+        JOIN stock_locations sl ON sl.id = si.location_id
+        JOIN branches br ON br.id = sl.branch_id
+        LEFT JOIN drug_master dm ON dm.id = si.drug_id
+        WHERE br.tenant_id = :tenant_id
+          AND (si.quantity <= IFNULL(dm.reorder_level, 10)
+               OR si.expiry_date <= CURDATE() + INTERVAL 30 DAY)
+        ORDER BY alert_type, si.expiry_date
+    """
+    df = run_query(sql, {"tenant_id": int(x_tenant_id)})
+    return df.to_dict(orient="records")

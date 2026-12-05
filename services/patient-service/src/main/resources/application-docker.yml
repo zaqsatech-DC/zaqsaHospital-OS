@@ -1,0 +1,21 @@
+spring:
+  datasource:
+    url: jdbc:mysql://mysql:3306/zaqsa_patients?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:zaqsa}
+    password: ${MYSQL_PASSWORD:zaqsa_pass}
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST:rabbitmq}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:zaqsa}
+    password: ${RABBITMQ_PASSWORD:zaqsa_pass}
+    virtual-host: ${RABBITMQ_VHOST:/zaqsa}
+
+  elasticsearch:
+    uris: http://${ELASTICSEARCH_HOST:elasticsearch}:${ELASTICSEARCH_PORT:9200}
+    username: ${ELASTICSEARCH_USER:elastic}
+    password: ${ELASTICSEARCH_PASSWORD:elastic_pass}
+
+logging:
+  level:
+    com.zaqsa.patient: INFO

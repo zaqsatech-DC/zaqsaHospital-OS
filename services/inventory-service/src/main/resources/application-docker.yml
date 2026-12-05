@@ -1,0 +1,16 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://mysql:3306/zaqsa_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true}
+    username: ${SPRING_DATASOURCE_USERNAME:zaqsa}
+    password: ${SPRING_DATASOURCE_PASSWORD:ZaqsaPass!}
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST:rabbitmq}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:zaqsa}
+    password: ${RABBITMQ_PASSWORD:ZaqsaPass!}
+    virtual-host: ${RABBITMQ_VHOST:/zaqsa}
+
+logging:
+  level:
+    com.zaqsa.inventory: INFO

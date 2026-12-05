@@ -1,0 +1,65 @@
+server:
+  port: ${PORT:8087}
+
+spring:
+  application:
+    name: pharmacy-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:${DB_URL:jdbc:mysql://localhost:3306/zaqsa_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true}}
+    username: ${SPRING_DATASOURCE_USERNAME:${MYSQL_USER:zaqsa}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${MYSQL_PASSWORD:}}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:zaqsa}
+    password: ${RABBITMQ_PASSWORD:}
+    listener:
+      simple:
+        acknowledge-mode: auto
+        retry:
+          enabled: true
+          initial-interval: 1000
+          max-attempts: 3
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+pharmacy:
+  alerts:
+    expiry-warning-days: 30
+  rabbitmq:
+    exchange: zaqsa.events
+    queues:
+      medication-orders-created: medication.orders.created
+      charge-posted: billing.charge.posted
+    routing-keys:
+      medication-orders-created: medication.orders.created
+      charge-posted: charge.posted
+
+logging:
+  level:
+    com.zaqsa.pharmacy: INFO

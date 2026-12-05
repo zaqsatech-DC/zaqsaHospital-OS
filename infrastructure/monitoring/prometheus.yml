@@ -1,0 +1,91 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'api-gateway'
+    static_configs:
+      - targets: ['api-gateway:8080']
+    metrics_path: /metrics
+
+  - job_name: 'auth-service'
+    static_configs:
+      - targets: ['auth-service:8081']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'patient-service'
+    static_configs:
+      - targets: ['patient-service:8082']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'appointment-service'
+    static_configs:
+      - targets: ['appointment-service:8083']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'emr-service'
+    static_configs:
+      - targets: ['emr-service:8084']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'ipd-service'
+    static_configs:
+      - targets: ['ipd-service:8085']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'billing-service'
+    static_configs:
+      - targets: ['billing-service:8086']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'pharmacy-service'
+    static_configs:
+      - targets: ['pharmacy-service:8087']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'lab-service'
+    static_configs:
+      - targets: ['lab-service:8088']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'radiology-service'
+    static_configs:
+      - targets: ['radiology-service:8089']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'inventory-service'
+    static_configs:
+      - targets: ['inventory-service:8090']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'hr-service'
+    static_configs:
+      - targets: ['hr-service:8091']
+    metrics_path: /actuator/prometheus
+
+  - job_name: 'notification-service'
+    static_configs:
+      - targets: ['notification-service:8092']
+    metrics_path: /metrics
+
+  - job_name: 'ai-service'
+    static_configs:
+      - targets: ['ai-service:8093']
+    metrics_path: /metrics
+
+  - job_name: 'report-service'
+    static_configs:
+      - targets: ['report-service:8094']
+    metrics_path: /metrics
+
+  - job_name: 'mysql'
+    static_configs:
+      - targets: ['mysql:9104']
+
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis:9121']
+
+  - job_name: 'rabbitmq'
+    static_configs:
+      - targets: ['rabbitmq:15692']

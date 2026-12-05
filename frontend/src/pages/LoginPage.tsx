@@ -1,0 +1,168 @@
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
+import { AlertCircle, Calendar, ArrowLeft } from 'lucide-react';
+import { ZaqsaLogo } from '../components/ZaqsaLogo';
+
+export default function LoginPage() {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ username: '', password: '', tenantId: '1', mfaCode: '' });
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const loggedUser = await login(form.username, form.password, Number(form.tenantId), form.mfaCode || undefined);
+      if (loggedUser?.roles?.includes('SUPER_ADMIN')) {
+        navigate('/superadmin');
+      } else {
+        navigate('/dashboard');
+      }
+    } catch (err: unknown) {
+      if (err instanceof Error && err.message === 'MFA_REQUIRED') {
+        setMfaRequired(true);
+        setLoading(false);
+        return;
+      }
+      const ex = err as { response?: { status?: number; data?: { error?: string; detail?: string; message?: string } } };
+      if (!ex?.response || (ex.response.status && ex.response.status >= 502)) {
+        setError('Authentication service is still starting up or unreachable. Wait a few seconds after Docker starts and try again.');
+      } else {
+        setError(ex?.response?.data?.detail ?? ex?.response?.data?.error ?? ex?.response?.data?.message ?? 'Login failed. Check credentials.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>
+      {/* Top Dark Green Strip */}
+      <div className="strip">
+        <div className="strip-inner">
+          <span>ZAQSA Hospital OS</span>
+          <div className="strip-links">
+            <Link to="/" className="strip-link inline-flex items-center gap-1">
+              <ArrowLeft size={12} />
+              Public Hospital Portal
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      <main className="flex-1 flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-md space-y-6">
+          {/* Brand Header */}
+          <div className="flex items-center justify-center">
+            <ZaqsaLogo subtitle="Hospital Operating System & Multi-Tenant Console" size="lg" />
+          </div>
+
+          {/* Harbor Sign-In Card */}
+          <section className="card space-y-5">
+            <div>
+              <span className="tag">Staff &amp; Platform Access</span>
+              <h2 className="text-[20px] font-medium mt-2 mb-1">Sign in to your account</h2>
+              <p className="text-xs m-0" style={{ color: 'var(--muted)' }}>
+                Hospital staff enter their Hospital Tenant ID; ZAQSA Super Admins access all tenants via Tenant 1.
+              </p>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 px-4 py-3 text-sm"
+                style={{
+                  borderRadius: 'var(--radius)',
+                  border: '1px solid var(--alert)',
+                  background: 'var(--alert-bg)',
+                  color: 'var(--alert)',
+                }}
+              >
+                <AlertCircle size={17} strokeWidth={1.75} className="shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="field">
+                <label htmlFor="login-tenant">Hospital Tenant ID</label>
+                <input
+                  id="login-tenant"
+                  type="number"
+                  value={form.tenantId}
+                  onChange={(e) => setForm({ ...form, tenantId: e.target.value })}
+                  min={1}
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="login-username">Username</label>
+                <input
+                  id="login-username"
+                  type="text"
+                  placeholder="dr_sharma / admin / superadmin"
+                  value={form.username}
+                  onChange={(e) => setForm({ ...form, username: e.target.value })}
+                  required
+                  autoComplete="username"
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="login-password">Password</label>
+                <input
+                  id="login-password"
+                  type="password"
+                  placeholder="••••••••"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  required
+                  autoComplete="current-password"
+                />
+              </div>
+
+              {mfaRequired && (
+                <div className="field">
+                  <label htmlFor="login-mfa">MFA Code</label>
+                  <input
+                    id="login-mfa"
+                    type="text"
+                    placeholder="6-digit TOTP code"
+                    value={form.mfaCode}
+                    onChange={(e) => setForm({ ...form, mfaCode: e.target.value })}
+                    maxLength={6}
+                    autoFocus
+                  />
+                </div>
+              )}
+
+              <button type="submit" className="btn w-full" disabled={loading}>
+                {loading ? 'Signing in…' : mfaRequired ? 'Verify MFA' : 'Sign in'}
+              </button>
+            </form>
+
+            <div className="pt-4 space-y-2 text-center" style={{ borderTop: '1px solid var(--line)' }}>
+              <p className="text-xs m-0" style={{ color: 'var(--muted)' }}>
+                New or returning patient?
+              </p>
+              <Link to="/book" className="btn ghost w-full text-[13px]">
+                <Calendar size={16} strokeWidth={1.75} />
+                <span>Patient Self-Registration &amp; Book Appointment</span>
+              </Link>
+            </div>
+          </section>
+
+          <p className="text-center text-xs m-0" style={{ color: 'var(--muted)' }}>
+            ZAQSA Hospital OS · Multi-Tenant SaaS Platform
+          </p>
+        </div>
+      </main>
+    </div>
+  );
+}
