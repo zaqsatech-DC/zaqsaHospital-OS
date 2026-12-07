@@ -120,6 +120,10 @@ export const orgApi = {
     api.put(`/auth/admin/users/${id}/roles`, { roleSlugs }, { params: { tenantId } }).then((r) => r.data),
   deleteUser: (id: number, tenantId: number) =>
     api.delete(`/auth/admin/users/${id}`, { params: { tenantId } }).then((r) => r.data),
+  getQueueSettings: (tenantId: number) =>
+    api.get('/auth/admin/queue-settings', { params: { tenantId } }).then((r) => r.data),
+  updateQueueSettings: (tenantId: number, body: { queueMode?: boolean; queueOpeningMinutesBefore?: number; timezone?: string }) =>
+    api.put('/auth/admin/queue-settings', body, { params: { tenantId } }).then((r) => r.data),
 };
 
 // ── Patients ───────────────────────────────────────────────────────────────
@@ -197,6 +201,36 @@ export const appointmentApi = {
     api.post(`/appointments/${id}/token`).then((r) => r.data),
 };
 
+// ── OPD Token Queue & Doctor Weekly Timings ────────────────────────────────
+export const queueApi = {
+  getTimings: (doctorId: number) =>
+    api.get('/queue/timings', { params: { doctorId } }).then((r) => r.data),
+  saveTimings: (doctorId: number, entries: Record<string, unknown>[]) =>
+    api.put(`/queue/timings/${doctorId}`, { entries }).then((r) => r.data),
+  getDoctorToday: (doctorId: number, date?: string) =>
+    api.get(`/queue/doctors/${doctorId}/today`, { params: date ? { date } : undefined }).then((r) => r.data),
+  updateSessionStatus: (doctorId: number, sessionId: number, status: 'NOT_STARTED' | 'RUNNING' | 'PAUSED' | 'CLOSED') =>
+    api.post(`/queue/doctors/${doctorId}/session`, { sessionId, status }).then((r) => r.data),
+  issueToken: (body: Record<string, unknown>) =>
+    api.post('/queue/tokens', body).then((r) => r.data),
+  callToken: (id: number) =>
+    api.post(`/queue/tokens/${id}/call`).then((r) => r.data),
+  completeToken: (id: number) =>
+    api.post(`/queue/tokens/${id}/complete`).then((r) => r.data),
+  skipToken: (id: number) =>
+    api.post(`/queue/tokens/${id}/skip`).then((r) => r.data),
+  recallToken: (id: number) =>
+    api.post(`/queue/tokens/${id}/recall`).then((r) => r.data),
+  cancelToken: (id: number) =>
+    api.post(`/queue/tokens/${id}/cancel`).then((r) => r.data),
+  completeAndCallNext: (doctorId: number, sessionId: number) =>
+    api.post(`/queue/doctors/${doctorId}/complete-and-call-next`, { sessionId }).then((r) => r.data),
+  getTodaySummary: () =>
+    api.get('/queue/summary/today').then((r) => r.data),
+  resetDemoQueue: () =>
+    api.post('/queue/demo/reset', {}).then((r) => r.data),
+};
+
 // ── EMR ────────────────────────────────────────────────────────────────────
 export const emrApi = {
   openEncounter: (body: Record<string, unknown>) =>
@@ -217,6 +251,22 @@ export const emrApi = {
     api.post('/emr/notes', body).then((r) => r.data),
   signNote: (id: string, body: { signerId: string; signerRole: string }) =>
     api.post(`/emr/notes/${id}/sign`, body).then((r) => r.data),
+  getDiagnoses: (encounterId: string) =>
+    api.get(`/emr/diagnoses/encounter/${encounterId}`).then((r) => r.data),
+  addDiagnosis: (body: Record<string, unknown>) =>
+    api.post('/emr/diagnoses', body).then((r) => r.data),
+  getMedicationOrders: (encounterId: string) =>
+    api.get(`/emr/medication-orders/encounter/${encounterId}`).then((r) => r.data),
+  createMedicationOrder: (body: Record<string, unknown>) =>
+    api.post('/emr/medication-orders', body).then((r) => r.data),
+  holdMedicationOrder: (id: string, heldBy: string, reason?: string) =>
+    api.put(`/emr/medication-orders/${id}/hold`, null, { params: { heldBy, ...(reason ? { reason } : {}) } }).then((r) => r.data),
+  discontinueMedicationOrder: (id: string, discontinuedBy: string, reason?: string) =>
+    api.put(`/emr/medication-orders/${id}/discontinue`, null, { params: { discontinuedBy, ...(reason ? { reason } : {}) } }).then((r) => r.data),
+  getMedAdministrations: (orderId: string) =>
+    api.get(`/emr/medication-administrations/order/${orderId}`).then((r) => r.data),
+  recordMedAdministration: (body: Record<string, unknown>) =>
+    api.post('/emr/medication-administrations', body).then((r) => r.data),
 };
 
 // ── Billing ────────────────────────────────────────────────────────────────
@@ -269,6 +319,16 @@ export const ipdApi = {
     api.get(`/ipd/admissions/${id}`).then((r) => r.data),
   admitPatient: (body: Record<string, unknown>) =>
     api.post('/ipd/admissions', body).then((r) => r.data),
+  transferBed: (admissionId: string, body: Record<string, unknown>) =>
+    api.put(`/ipd/admissions/${admissionId}/transfer`, body).then((r) => r.data),
+  dischargePatient: (admissionId: string, body: Record<string, unknown>) =>
+    api.put(`/ipd/admissions/${admissionId}/discharge`, body).then((r) => r.data),
+  reserveBed: (bedId: string, body: Record<string, unknown>) =>
+    api.post(`/ipd/beds/${bedId}/reserve`, body).then((r) => r.data),
+  releaseBed: (bedId: string, body: Record<string, unknown>) =>
+    api.post(`/ipd/beds/${bedId}/release`, body).then((r) => r.data),
+  listTheatres: () =>
+    api.get('/ipd/theatres').then((r) => r.data),
 };
 
 // ── Pharmacy ───────────────────────────────────────────────────────────────
@@ -277,10 +337,18 @@ export const pharmacyApi = {
     api.get('/pharmacy/drugs', { params: { ...(q ? { q } : {}), page, size } }).then((r) => r.data),
   createDrug: (body: Record<string, unknown>) =>
     api.post('/pharmacy/drugs', body).then((r) => r.data),
+  listLocations: () =>
+    api.get('/pharmacy/stock/locations').then((r) => r.data),
+  createLocation: (body: Record<string, unknown>) =>
+    api.post('/pharmacy/stock/locations', body).then((r) => r.data),
   listStock: (locationId?: number, page = 0, size = 20) =>
     api.get('/pharmacy/stock', { params: { ...(locationId ? { locationId } : {}), page, size } }).then((r) => r.data),
+  receiveStock: (body: Record<string, unknown>) =>
+    api.post('/pharmacy/stock/receive', body).then((r) => r.data),
   getDispenseQueue: (page = 0, size = 20) =>
     api.get('/pharmacy/dispense/queue', { params: { page, size } }).then((r) => r.data),
+  dispense: (body: Record<string, unknown>) =>
+    api.post('/pharmacy/dispense', body).then((r) => r.data),
   getAlerts: () =>
     api.get('/pharmacy/alerts').then((r) => r.data),
 };
@@ -295,6 +363,18 @@ export const labApi = {
     api.get(`/lab/orders/barcode/${encodeURIComponent(barcode)}`).then((r) => r.data),
   createOrder: (body: Record<string, unknown>) =>
     api.post('/lab/orders', body).then((r) => r.data),
+  collectSample: (id: number, body: Record<string, unknown>) =>
+    api.put(`/lab/orders/${id}/collect`, body).then((r) => r.data),
+  enterResults: (orderId: number, body: Record<string, unknown>) =>
+    api.post(`/lab/orders/${orderId}/results`, body).then((r) => r.data),
+  verifyResult: (resultId: number, body: Record<string, unknown>) =>
+    api.put(`/lab/results/${resultId}/verify`, body).then((r) => r.data),
+  approveResult: (resultId: number, body: Record<string, unknown>) =>
+    api.put(`/lab/results/${resultId}/approve`, body).then((r) => r.data),
+  releaseResult: (resultId: number, releasedBy?: number) =>
+    api.put(`/lab/results/${resultId}/release`, null, { params: releasedBy ? { releasedBy } : undefined }).then((r) => r.data),
+  cancelOrder: (id: number, cancelledBy?: number, reason?: string) =>
+    api.put(`/lab/orders/${id}/cancel`, null, { params: { ...(cancelledBy ? { cancelledBy } : {}), ...(reason ? { reason } : {}) } }).then((r) => r.data),
 };
 
 // ── Radiology RIS ──────────────────────────────────────────────────────────
@@ -305,6 +385,22 @@ export const radiologyApi = {
     api.get(`/radiology/orders/${id}`).then((r) => r.data),
   orderScan: (body: Record<string, unknown>) =>
     api.post('/radiology/orders', body).then((r) => r.data),
+  scheduleScan: (id: number, body: Record<string, unknown>) =>
+    api.put(`/radiology/orders/${id}/schedule`, body).then((r) => r.data),
+  safetyCheck: (id: number, body: Record<string, unknown>) =>
+    api.put(`/radiology/orders/${id}/safety-check`, body).then((r) => r.data),
+  acquireImages: (id: number) =>
+    api.put(`/radiology/orders/${id}/acquire`).then((r) => r.data),
+  cancelOrder: (id: number) =>
+    api.put(`/radiology/orders/${id}/cancel`).then((r) => r.data),
+  createReport: (orderId: number, body: Record<string, unknown>) =>
+    api.post(`/radiology/reports/order/${orderId}`, body).then((r) => r.data),
+  signReport: (reportId: number, signedBy: number) =>
+    api.put(`/radiology/reports/${reportId}/sign`, null, { params: { signedBy } }).then((r) => r.data),
+  releaseReport: (reportId: number) =>
+    api.put(`/radiology/reports/${reportId}/release`).then((r) => r.data),
+  getCurrentReport: (orderId: number) =>
+    api.get(`/radiology/reports/order/${orderId}/current`).then((r) => r.data),
 };
 
 // ── Inventory & Support ────────────────────────────────────────────────────
@@ -360,11 +456,44 @@ const publicClient = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+publicClient.interceptors.request.use((config) => {
+  if (typeof window !== 'undefined') {
+    const qs = new URLSearchParams(window.location.search);
+    const hospital = qs.get('hospital')?.trim();
+    const tenantId = qs.get('tenantId')?.trim();
+    if (hospital || tenantId) {
+      const nextParams = { ...(config.params || {}) } as Record<string, unknown>;
+      if (hospital && !nextParams.hospital) nextParams.hospital = hospital;
+      if (tenantId && !nextParams.tenantId) nextParams.tenantId = tenantId;
+      config.params = nextParams;
+    }
+  }
+  return config;
+});
+
 export const publicApi = {
+  getHospital: () =>
+    publicClient.get('/public/hospital').then((r) => r.data),
+  getDepartments: (branchId?: number) =>
+    publicClient.get('/public/departments', { params: branchId ? { branchId } : undefined }).then((r) => r.data),
+  getDoctors: (params?: { branchId?: number; departmentId?: number; q?: string }) =>
+    publicClient.get('/public/doctors', { params }).then((r) => r.data),
+  getDoctor: (id: number) =>
+    publicClient.get(`/public/doctors/${id}`).then((r) => r.data),
   getCatalog: (tenantId = 1, branchId = 1) =>
     publicClient.get('/public/catalog', { params: { tenantId, branchId } }).then((r) => r.data),
   getSlots: (doctorId: number, date: string, tenantId = 1) =>
     publicClient.get('/public/slots', { params: { doctorId, date, tenantId } }).then((r) => r.data),
   bookAppointment: (body: Record<string, unknown>) =>
     publicClient.post('/public/appointments/book', body).then((r) => r.data),
+  getDoctorQueueStatus: (doctorId: number) =>
+    publicClient.get(`/public/queue/doctors/${doctorId}/status`).then((r) => r.data),
+  getDoctorDisplay: (doctorId: number) =>
+    publicClient.get(`/public/queue/display/${doctorId}`).then((r) => r.data),
+  issueToken: (body: Record<string, unknown>) =>
+    publicClient.post('/public/queue/tokens', body).then((r) => r.data),
+  trackTokens: (body: { uhid: string; phoneLast4: string; website?: string }) =>
+    publicClient.post('/public/queue/track', body).then((r) => r.data),
+  cancelToken: (body: { tokenId: number; uhid: string; phoneLast4: string; website?: string }) =>
+    publicClient.post('/public/queue/cancel', body).then((r) => r.data),
 };

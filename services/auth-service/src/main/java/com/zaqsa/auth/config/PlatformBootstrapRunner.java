@@ -9,6 +9,7 @@ import com.zaqsa.auth.repository.UserRepository;
 import com.zaqsa.auth.service.SubscriptionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -33,6 +34,12 @@ public class PlatformBootstrapRunner implements ApplicationRunner {
     private final SubscriptionService subscriptionService;
     private final PasswordEncoder passwordEncoder;
 
+    @Value("${SUPERADMIN_BOOTSTRAP_PASSWORD:}")
+    private String superAdminBootstrapPassword;
+
+    @Value("${SUPERADMIN_BOOTSTRAP_EMAIL:superadmin@zaqsa.local}")
+    private String superAdminBootstrapEmail;
+
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
@@ -45,21 +52,25 @@ public class PlatformBootstrapRunner implements ApplicationRunner {
         if (tenantRepository.findByIdAndDeletedAtIsNull(1L).isPresent()) {
             boolean exists = userRepository.existsByTenantIdAndUsernameAndDeletedAtIsNull(1L, "superadmin");
             if (!exists) {
-                Role superRole = roleRepository.findByTenantIdAndSlug(1L, "SUPER_ADMIN")
-                        .orElseThrow(() -> new IllegalStateException("SUPER_ADMIN role missing for tenant 1"));
-                userRepository.save(User.builder()
-                        .tenantId(1L)
-                        .branchId(1L)
-                        .fullName("ZAQSA Platform Super Admin")
-                        .email("superadmin@zaqsa.io")
-                        .username("superadmin")
-                        .passwordHash(passwordEncoder.encode("Password@123"))
-                        .mfaEnabled(false)
-                        .status(User.UserStatus.ACTIVE)
-                        .passwordChangedAt(LocalDateTime.now())
-                        .roles(Set.of(superRole))
-                        .build());
-                log.info("Seeded ZAQSA Super Admin account (username=superadmin, tenantId=1)");
+                if (superAdminBootstrapPassword == null || superAdminBootstrapPassword.isBlank()) {
+                    log.warn("SUPERADMIN_BOOTSTRAP_PASSWORD not set; skipping automatic creation of default superadmin user.");
+                } else {
+                    Role superRole = roleRepository.findByTenantIdAndSlug(1L, "SUPER_ADMIN")
+                            .orElseThrow(() -> new IllegalStateException("SUPER_ADMIN role missing for tenant 1"));
+                    userRepository.save(User.builder()
+                            .tenantId(1L)
+                            .branchId(1L)
+                            .fullName("ZAQSA Platform Super Admin")
+                            .email(superAdminBootstrapEmail)
+                            .username("superadmin")
+                            .passwordHash(passwordEncoder.encode(superAdminBootstrapPassword))
+                            .mfaEnabled(false)
+                            .status(User.UserStatus.ACTIVE)
+                            .passwordChangedAt(LocalDateTime.now())
+                            .roles(Set.of(superRole))
+                            .build());
+                    log.info("Seeded ZAQSA Super Admin account (username=superadmin, tenantId=1)");
+                }
             }
         }
     }

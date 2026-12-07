@@ -1,6 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { billingApi } from '../lib/api';
+import { billingApi, emrApi } from '../lib/api';
+import { resolvePatientByQuery, toBranchUuid } from '../lib/ids';
 import { useAuth } from '../contexts/AuthContext';
 import { CreditCard, Receipt, Search, Plus, FileText } from 'lucide-react';
 
@@ -42,28 +44,65 @@ const DEFAULT_UUID = '00000000-0000-0000-0000-000000000001';
 
 export default function BillingPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const qc = useQueryClient();
   const lookupRef = useRef<HTMLInputElement>(null);
+  const branchUuid = toBranchUuid(user?.branchId);
 
-  const [encounterLookup, setEncounterLookup] = useState('');
-  const [activeEncounterId, setActiveEncounterId] = useState('');
+  const [encounterLookup, setEncounterLookup] = useState(() => searchParams.get('encounterId') || '');
+  const [activeEncounterId, setActiveEncounterId] = useState(() => searchParams.get('encounterId') || '');
   const [activeInvoiceId, setActiveInvoiceId] = useState('');
+  const [patientQuery, setPatientQuery] = useState('');
+  const [resolvedEncounters, setResolvedEncounters] = useState<{ id: string; encounterNumber?: string; encounterType?: string }[]>([]);
+  const [resolvedPatientUuid, setResolvedPatientUuid] = useState('');
   const [err, setErr] = useState('');
   const [info, setInfo] = useState('');
 
   const [chargeForm, setChargeForm] = useState({
-    encounterId: '',
-    patientId: DEFAULT_UUID,
+    encounterId: searchParams.get('encounterId') || '',
+    patientId: searchParams.get('patientId') || DEFAULT_UUID,
     serviceCode: 'CONS-GEN',
     category: 'GENERAL',
     quantity: '1',
   });
 
   const [invForm, setInvForm] = useState({
-    encounterId: '',
-    patientId: DEFAULT_UUID,
+    encounterId: searchParams.get('encounterId') || '',
+    patientId: searchParams.get('patientId') || DEFAULT_UUID,
     invoiceType: 'OPD',
   });
+
+  useEffect(() => {
+    const encParam = searchParams.get('encounterId');
+    const patParam = searchParams.get('patientId');
+    if (encParam) {
+      setEncounterLookup(encParam);
+      setActiveEncounterId(encParam);
+      setChargeForm((f) => ({ ...f, encounterId: encParam, ...(patParam ? { patientId: patParam } : {}) }));
+      setInvForm((f) => ({ ...f, encounterId: encParam, ...(patParam ? { patientId: patParam } : {}) }));
+    }
+  }, [searchParams]);
+
+  const handleFindPatientEncounters = async () => {
+    if (!patientQuery.trim()) return;
+    try {
+      const p = await resolvePatientByQuery(patientQuery);
+      setResolvedPatientUuid(p.id);
+      const list = await emrApi.getPatientEncounters(p.id);
+      const encs = Array.isArray(list) ? list : [];
+      setResolvedEncounters(encs);
+      setChargeForm((f) => ({ ...f, patientId: p.id, ...(encs[0]?.id ? { encounterId: encs[0].id } : {}) }));
+      setInvForm((f) => ({ ...f, patientId: p.id, ...(encs[0]?.id ? { encounterId: encs[0].id } : {}) }));
+      if (encs[0]?.id) {
+        setEncounterLookup(encs[0].id);
+        setActiveEncounterId(encs[0].id);
+      }
+      setInfo(`Loaded ${encs.length} encounter(s) for ${p.firstName} ${p.lastName} (${p.uhid}).`);
+      setErr('');
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Unable to resolve patient encounters');
+    }
+  };
 
   const [payForm, setPayForm] = useState({
     invoiceId: '',
@@ -99,7 +138,7 @@ export default function BillingPage() {
     mutationFn: (e: React.FormEvent) => {
       e.preventDefault();
       return billingApi.postCharge({
-        branchId: DEFAULT_UUID,
+        branchId: branchUuid,
         encounterId: chargeForm.encounterId.trim(),
         patientId: chargeForm.patientId.trim(),
         serviceCode: chargeForm.serviceCode.trim(),
@@ -124,7 +163,7 @@ export default function BillingPage() {
     mutationFn: (e: React.FormEvent) => {
       e.preventDefault();
       return billingApi.generateInvoice({
-        branchId: DEFAULT_UUID,
+        branchId: branchUuid,
         encounterId: invForm.encounterId.trim(),
         patientId: invForm.patientId.trim(),
         invoiceType: invForm.invoiceType,
@@ -148,7 +187,7 @@ export default function BillingPage() {
     mutationFn: (e: React.FormEvent) => {
       e.preventDefault();
       return billingApi.collectPayment({
-        branchId: DEFAULT_UUID,
+        branchId: branchUuid,
         invoiceId: payForm.invoiceId.trim(),
         idempotencyKey: `ui-${Date.now()}`,
         amount: Number(payForm.amount),
@@ -161,6 +200,8 @@ export default function BillingPage() {
       setErr('');
       setInfo('Payment collected and recorded in ledger.');
       qc.invalidateQueries({ queryKey: ['billing-ledger'] });
+      qc.invalidateQueries({ queryKey: ['dashboard-revenue'] });
+      qc.invalidateQueries({ queryKey: ['rep-revenue'] });
       if (activeInvoiceId) qc.invalidateQueries({ queryKey: ['billing-invoice', activeInvoiceId] });
     },
     onError: onErr,
@@ -359,6 +400,43 @@ export default function BillingPage() {
 
         {/* Action forms column */}
         <div className="span-4 flex flex-col gap-4">
+          <div className="panel space-y-2.5">
+            <div className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              Resolve Patient UHID / Name → Encounter
+            </div>
+            <div className="flex gap-2">
+              <input
+                aria-label="Find patient for billing"
+                className="input flex-1"
+                placeholder="Patient UHID or Name..."
+                value={patientQuery}
+                onChange={(e) => setPatientQuery(e.target.value)}
+              />
+              <button type="button" className="btn ghost shrink-0" onClick={() => void handleFindPatientEncounters()}>
+                <Search size={14} strokeWidth={1.75} />
+              </button>
+            </div>
+            {resolvedEncounters.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {resolvedEncounters.map((enc) => (
+                  <button
+                    key={enc.id}
+                    type="button"
+                    className={activeEncounterId === enc.id ? 'chip ok cursor-pointer' : 'chip duty cursor-pointer'}
+                    onClick={() => {
+                      setEncounterLookup(enc.id);
+                      setActiveEncounterId(enc.id);
+                      setChargeForm((f) => ({ ...f, encounterId: enc.id, patientId: resolvedPatientUuid || f.patientId }));
+                      setInvForm((f) => ({ ...f, encounterId: enc.id, patientId: resolvedPatientUuid || f.patientId }));
+                    }}
+                  >
+                    {enc.encounterNumber || enc.id.slice(0, 8)} · {enc.encounterType || 'VISIT'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           <form className="panel flex flex-col gap-3" onSubmit={(e) => postChargeMut.mutate(e)}>
             <div className="panel-head mb-1">
               <h2 className="flex items-center gap-2">

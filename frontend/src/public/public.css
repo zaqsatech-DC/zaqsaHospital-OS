@@ -1,0 +1,661 @@
+/* Scoped Maroon & Pink Public Website Theme — isolates public styling from the Harbor-green Staff OS */
+
+.public-theme {
+  --pub-maroon: #8c173c;
+  --pub-maroon-dark: #6e102d;
+  --pub-pink-soft: #fdeef2;
+  --pub-pink-deep: #f8c4d2;
+  --pub-peach: #fcf0ec;
+  --pub-lavender: #f1ebfe;
+  --pub-ice: #e8f3fc;
+  --pub-periwinkle: #eaeafd;
+  --pub-ink: #1a1618;
+  --pub-muted: #5a4f54;
+  --pub-line: #eadce0;
+  --pub-surface: #ffffff;
+  --pub-bg: #ffffff;
+
+  /* Map shared component tokens cleanly inside .public-theme ONLY */
+  --green-900: #6e102d;
+  --green-800: #7c1434;
+  --green-700: #8c173c;
+  --green-600: #a51e49;
+  --mint-100: #fde8ef;
+  --mint-50: #fdf6f8;
+  --mint-25: #fffbfc;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --ink: #1a1618;
+  --muted: #5a4f54;
+  --line: #eadce0;
+  --ok-bg: #fde8ef;
+  --ok-fg: #8c173c;
+
+  font-family: "DM Sans", "Inter", system-ui, -apple-system, sans-serif;
+  background: var(--pub-bg);
+  color: var(--pub-ink);
+}
+
+/* ── Top Maroon Strip (36px) ── */
+.public-theme .pub-strip {
+  background: var(--pub-maroon);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+.public-theme .pub-strip-inner {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 5px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.public-theme .pub-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.public-theme .pub-strip-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.94);
+  text-decoration: none;
+  font-weight: 400;
+}
+.public-theme .pub-strip-item:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.public-theme .pub-strip-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  color: var(--pub-maroon);
+  border-radius: 999px;
+  padding: 4px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.public-theme .pub-strip-cta:hover {
+  background: var(--pub-pink-soft);
+}
+
+/* ── Main Sticky White Navigation Bar (64px) ── */
+.public-theme .pub-bar {
+  background: #ffffff;
+  border-bottom: 1px solid #f0e4e8;
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+.public-theme .pub-bar-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 32px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.public-theme .pub-nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.public-theme .pub-nav-link {
+  font-size: 14px;
+  font-weight: 500;
+  color: #3f383c;
+  text-decoration: none;
+  padding: 6px 2px;
+  border-bottom: 2px solid transparent;
+  transition: color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+.public-theme .pub-nav-link:hover,
+.public-theme .pub-nav-link.on {
+  color: var(--pub-maroon);
+}
+.public-theme .pub-nav-link.on {
+  border-bottom-color: var(--pub-maroon);
+}
+
+/* More dropdown */
+.public-theme .pub-dropdown {
+  position: relative;
+}
+.public-theme .pub-dropdown-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #3f383c;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 6px 2px;
+}
+.public-theme .pub-dropdown-btn:hover {
+  color: var(--pub-maroon);
+}
+.public-theme .pub-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  min-width: 200px;
+  background: #ffffff;
+  border: 1px solid var(--pub-line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(26, 22, 24, 0.1);
+  padding: 6px;
+  z-index: 50;
+}
+.public-theme .pub-dropdown-item {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--pub-ink);
+  text-decoration: none;
+}
+.public-theme .pub-dropdown-item:hover {
+  background: var(--pub-pink-soft);
+  color: var(--pub-maroon);
+}
+
+.public-theme .pub-search-trigger {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pub-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.public-theme .pub-search-trigger:hover {
+  background: var(--pub-pink-soft);
+  color: var(--pub-maroon);
+}
+
+.public-theme .pub-mobile-btn {
+  display: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--pub-line);
+  background: #ffffff;
+  color: var(--pub-ink);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.public-theme .pub-mobile-drawer {
+  border-top: 1px solid var(--pub-line);
+  background: #ffffff;
+  padding: 14px 20px 20px;
+}
+
+/* ── Pill Search Bar (Section 3) ── */
+.public-theme .pub-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 32px;
+}
+.public-theme .pub-pill-search {
+  max-width: 720px;
+  margin: 20px auto 22px;
+  background: #ffffff;
+  border: 1px solid var(--pub-line);
+  border-radius: 999px;
+  box-shadow: 0 8px 26px rgba(140, 23, 60, 0.06);
+  padding: 6px 8px 6px 20px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+.public-theme .pub-pill-field {
+  display: flex;
+  flex-direction: column;
+  padding-right: 12px;
+  border-right: 1px solid var(--pub-line);
+  min-width: 0;
+}
+.public-theme .pub-pill-field:last-of-type {
+  border-right: 0;
+}
+.public-theme .pub-pill-field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pub-ink);
+  line-height: 1.2;
+}
+.public-theme .pub-pill-field select {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--pub-muted);
+  padding: 2px 0;
+  outline: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.public-theme .pub-pill-go {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--pub-maroon);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+.public-theme .pub-pill-go:hover {
+  background: var(--pub-maroon-dark);
+}
+
+/* ── Two-Column Hero (Section 4) ── */
+.public-theme .pub-hero-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 20px;
+  align-items: stretch;
+}
+.public-theme .pub-hero-visual {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  min-height: 390px;
+  background: linear-gradient(135deg, #fde8ef 0%, #f6cad8 60%, #eeadc2 100%);
+  border: 1px solid #f2cfd9;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.public-theme .pub-hero-placeholder-badge {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--pub-maroon);
+  border: 1px solid rgba(140, 23, 60, 0.18);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.public-theme .pub-hero-center-block {
+  margin: auto 32px;
+  text-align: center;
+  color: var(--pub-maroon-dark);
+  padding: 28px 20px;
+  border: 1px dashed rgba(140, 23, 60, 0.28);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.45);
+}
+.public-theme .pub-hero-caption {
+  background: linear-gradient(180deg, rgba(26, 22, 24, 0) 0%, rgba(26, 22, 24, 0.78) 100%);
+  color: #ffffff;
+  padding: 36px 28px 24px;
+}
+.public-theme .pub-hero-panel {
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fdeef2 0%, #f7bfd0 100%);
+  padding: 28px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  border: 1px solid #f4cfd9;
+}
+.public-theme .pub-pink-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #ffffff;
+  color: var(--pub-ink);
+  border-radius: 999px;
+  padding: 11px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: 0 3px 12px rgba(140, 23, 60, 0.08);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+.public-theme .pub-pink-pill:hover {
+  transform: translateY(-1px);
+  color: var(--pub-maroon);
+  box-shadow: 0 6px 18px rgba(140, 23, 60, 0.14);
+}
+.public-theme .pub-pink-pill-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--pub-pink-soft);
+  color: var(--pub-maroon);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ── Intro + Stat Arch (Section 5) ── */
+.public-theme .pub-intro {
+  padding: 58px 0 42px;
+  text-align: center;
+}
+.public-theme .pub-btn-maroon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--pub-maroon);
+  color: #ffffff;
+  border: 1px solid var(--pub-maroon);
+  border-radius: 8px;
+  padding: 10px 22px;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.public-theme .pub-btn-maroon:hover {
+  background: var(--pub-maroon-dark);
+}
+.public-theme .pub-arch-wrap {
+  max-width: 880px;
+  margin: 34px auto 0;
+  display: grid;
+  grid-template-columns: 190px minmax(260px, 1fr) 190px;
+  gap: 20px;
+  align-items: center;
+}
+.public-theme .pub-arch-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.public-theme .pub-stat-badge {
+  border-radius: 14px;
+  padding: 18px 16px;
+  text-align: left;
+}
+.public-theme .pub-stat-badge.ice { background: var(--pub-ice); }
+.public-theme .pub-stat-badge.lavender { background: var(--pub-lavender); }
+.public-theme .pub-stat-badge.periwinkle { background: var(--pub-periwinkle); }
+.public-theme .pub-stat-badge.pink { background: var(--pub-pink-soft); }
+.public-theme .pub-arch-campus {
+  border-top-left-radius: 240px;
+  border-top-right-radius: 240px;
+  border-bottom-left-radius: 14px;
+  border-bottom-right-radius: 14px;
+  background: linear-gradient(180deg, #fdeef2 0%, #fff7f9 100%);
+  border: 1px solid #f3cfd9;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  text-align: center;
+}
+
+/* ── Peach Band: Our Specialties (Section 6) ── */
+.public-theme .pub-peach-band {
+  background: var(--pub-peach);
+  padding: 58px 0;
+}
+.public-theme .pub-spec-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.public-theme .pub-spec-card {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-decoration: none;
+  color: var(--pub-ink);
+  border: 1px solid rgba(140, 23, 60, 0.08);
+  box-shadow: 0 2px 8px rgba(26, 22, 24, 0.03);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.public-theme .pub-spec-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--pub-maroon);
+}
+
+/* ── Team of Specialists (Section 7) ── */
+.public-theme .pub-doc-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+.public-theme .pub-doc-card {
+  background: #ffffff;
+  border: 1px solid var(--pub-line);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.public-theme .pub-doc-card:hover {
+  border-color: #d8a7b6;
+  box-shadow: 0 8px 24px rgba(140, 23, 60, 0.07);
+}
+.public-theme .pub-doc-avatar {
+  height: 180px;
+  background: linear-gradient(180deg, #f7f4f5 0%, #fdeef2 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--pub-line);
+}
+.public-theme .pub-btn-pill-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--pub-maroon);
+  color: var(--pub-maroon);
+  background: #ffffff;
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.public-theme .pub-btn-pill-outline:hover {
+  background: var(--pub-maroon);
+  color: #ffffff;
+}
+
+/* ── Locations Interactive Switcher (Section 8c) ── */
+.public-theme .pub-loc-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.3fr);
+  gap: 24px;
+  align-items: stretch;
+}
+.public-theme .pub-loc-tab {
+  width: 100%;
+  text-align: left;
+  background: #ffffff;
+  border: 1px solid var(--pub-line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.public-theme .pub-loc-tab.on {
+  background: var(--pub-pink-soft);
+  border-color: var(--pub-maroon);
+}
+.public-theme .pub-loc-detail-outer {
+  background: #f5f3f4;
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.public-theme .pub-loc-detail-card {
+  width: 100%;
+  background: #ffffff;
+  border-radius: 14px;
+  border: 1px solid var(--pub-line);
+  padding: 20px;
+}
+
+/* ── Pre-Footer Contact Strip (Section 12) ── */
+.public-theme .pub-contact-strip {
+  background: var(--pub-peach);
+  padding: 36px 0;
+  border-top: 1px solid #f0dfd9;
+}
+
+/* ── Maroon Footer (Section 13) ── */
+.public-theme .pub-footer {
+  background: var(--pub-maroon);
+  color: #ffffff;
+  padding: 48px 0 28px;
+}
+.public-theme .pub-footer-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px;
+}
+.public-theme .pub-footer-heading {
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffffff;
+  margin-bottom: 14px;
+}
+.public-theme .pub-footer-link {
+  display: block;
+  color: rgba(255, 255, 255, 0.84);
+  text-decoration: none;
+  font-size: 13.5px;
+  padding: 4px 0;
+}
+.public-theme .pub-footer-link:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.public-theme .pub-footer-bottom {
+  margin-top: 34px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* ── Inner Page Hero Band (replaces mint inner hero cleanly) ── */
+.public-theme .hero {
+  background: linear-gradient(180deg, #fdf3f6 0%, #fcf0ec 100%);
+  border-bottom: 1px solid var(--pub-line);
+}
+.public-theme .hero .crumb a {
+  color: var(--pub-maroon);
+}
+
+/* ── Responsive Breakpoints ── */
+@media (max-width: 980px) {
+  .public-theme .pub-doc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .public-theme .pub-spec-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .public-theme .pub-footer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .public-theme .pub-nav {
+    display: none;
+  }
+  .public-theme .pub-mobile-btn {
+    display: inline-flex;
+  }
+  .public-theme .pub-hero-grid {
+    grid-template-columns: 1fr;
+  }
+  .public-theme .pub-pill-search {
+    border-radius: 16px;
+    grid-template-columns: 1fr;
+    padding: 12px 16px;
+  }
+  .public-theme .pub-pill-field {
+    border-right: 0;
+    border-bottom: 1px solid var(--pub-line);
+    padding: 6px 0 10px;
+  }
+  .public-theme .pub-pill-field:last-of-type {
+    border-bottom: 0;
+  }
+  .public-theme .pub-pill-go {
+    width: 100%;
+    border-radius: 10px;
+  }
+  .public-theme .pub-arch-wrap {
+    grid-template-columns: 1fr;
+  }
+  .public-theme .pub-loc-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .public-theme .pub-strip-inner,
+  .public-theme .pub-bar-inner,
+  .public-theme .pub-container {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .public-theme .pub-spec-grid,
+  .public-theme .pub-doc-grid,
+  .public-theme .pub-footer-grid {
+    grid-template-columns: 1fr;
+  }
+}

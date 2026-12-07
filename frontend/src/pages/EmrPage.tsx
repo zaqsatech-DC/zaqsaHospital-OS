@@ -1,9 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { emrApi, patientApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
-import { hasAnyRole } from '../lib/roles';
-import { FileText, HeartPulse, Plus, Search } from 'lucide-react';
+import { canAccessRoute, hasAnyRole } from '../lib/roles';
+import { isUuid, resolvePatientByQuery, toBranchUuid, toNumericId } from '../lib/ids';
+import { FileText, HeartPulse, Plus, Search, Pill, Stethoscope, CreditCard, BedDouble, FlaskConical, Scan } from 'lucide-react';
 
 interface Encounter {
   id: string;
@@ -39,35 +41,37 @@ interface ClinicalNote {
   isSigned?: boolean;
 }
 
+interface DiagnosisItem {
+  id: string;
+  icd10Code: string;
+  description: string;
+  diagnosisType: string;
+  isPrimary?: boolean;
+  notes?: string;
+}
+
+interface MedOrderItem {
+  id: string;
+  drugName: string;
+  genericName?: string;
+  dose: number;
+  doseUnit: string;
+  route: string;
+  frequency: string;
+  durationDays?: number;
+  quantity?: number;
+  instructions?: string;
+  status: string;
+}
+
 const DEFAULT_UUID = '00000000-0000-0000-0000-000000000001';
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (v: string) => UUID_RE.test(v.trim());
 
 interface PatientLite {
   id: string;
   uhid: string;
   firstName: string;
   lastName: string;
-}
-
-async function resolvePatient(raw: string): Promise<PatientLite> {
-  const q = raw.trim();
-  if (isUuid(q)) {
-    const p = await patientApi.get(q);
-    return { id: p.id, uhid: p.uhid, firstName: p.firstName, lastName: p.lastName };
-  }
-  try {
-    const p = await patientApi.getByUhid(q.toUpperCase());
-    if (p?.id) return { id: p.id, uhid: p.uhid, firstName: p.firstName, lastName: p.lastName };
-  } catch {
-    // Fallback to text/mobile search below
-  }
-  const page = await patientApi.search(q, 0, 5);
-  const first = page?.content?.[0];
-  if (!first?.id) {
-    throw new Error(`No patient found matching "${q}". Check UHID or register the patient first.`);
-  }
-  return { id: first.id, uhid: first.uhid, firstName: first.firstName, lastName: first.lastName };
+  numericId?: number;
 }
 
 function getEncounterStatusChip(status: string): string {
@@ -82,8 +86,13 @@ function getTriageChip(level: string): string {
   return 'chip warn';
 }
 
+interface EncounterFull extends Encounter {
+  patientId?: string;
+}
+
 export default function EmrPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const qc = useQueryClient();
 
   const lookupInputRef = useRef<HTMLInputElement>(null);
@@ -102,6 +111,21 @@ export default function EmrPage() {
     'HOSPITAL_ADMIN', 'DOCTOR', 'ATTENDING_PHYSICIAN', 'SENIOR_CLINICIAN', 'RESIDENT', 'SURGEON',
     'MEDICAL_DIRECTOR', 'MEDICAL_SUPERINTENDENT', 'NURSE', 'EMERGENCY', 'ICU_STAFF', 'OT_COORDINATOR', 'RECEPTIONIST',
   ]);
+  const canPrescribe = hasAnyRole(user?.roles, [
+    'HOSPITAL_ADMIN', 'DOCTOR', 'ATTENDING_PHYSICIAN', 'SENIOR_CLINICIAN', 'RESIDENT', 'SURGEON',
+    'MEDICAL_DIRECTOR', 'MEDICAL_SUPERINTENDENT', 'ICU_STAFF',
+  ]);
+  const canAdministerMar = hasAnyRole(user?.roles, [
+    'HOSPITAL_ADMIN', 'NURSE', 'ICU_STAFF', 'EMERGENCY', 'DOCTOR', 'ATTENDING_PHYSICIAN', 'SENIOR_CLINICIAN', 'RESIDENT',
+  ]);
+
+  const { data: quickPatientsPage } = useQuery<{ content: PatientLite[] }>({
+    queryKey: ['emr-quick-patients'],
+    queryFn: () => patientApi.search('', 0, 6),
+    staleTime: 20_000,
+    retry: false,
+  });
+  const quickPatients = quickPatientsPage?.content ?? [];
 
   // Open encounter state
   const [encForm, setEncForm] = useState({
@@ -130,7 +154,27 @@ export default function EmrPage() {
     plan: '',
   });
 
-  const { data: encounter, isLoading: loadingEnc, isError: encIsError, error: encError } = useQuery<Encounter>({
+  const [diagForm, setDiagForm] = useState({
+    icd10Code: '',
+    description: '',
+    diagnosisType: 'PROVISIONAL',
+    isPrimary: true,
+    notes: '',
+  });
+
+  const [medForm, setMedForm] = useState({
+    drugName: '',
+    genericName: '',
+    dose: '500',
+    doseUnit: 'mg',
+    route: 'ORAL',
+    frequency: 'BD',
+    durationDays: '5',
+    quantity: '10',
+    instructions: '',
+  });
+
+  const { data: encounter, isLoading: loadingEnc, isError: encIsError, error: encError } = useQuery<EncounterFull>({
     queryKey: ['emr-encounter', encounterId],
     queryFn: () => emrApi.getEncounter(encounterId),
     enabled: isUuid(encounterId),
@@ -147,6 +191,20 @@ export default function EmrPage() {
   const { data: notes = [], isLoading: loadingNotes } = useQuery<ClinicalNote[]>({
     queryKey: ['emr-notes', encounterId],
     queryFn: () => emrApi.getNotes(encounterId),
+    enabled: isUuid(encounterId),
+    retry: false,
+  });
+
+  const { data: diagnoses = [] } = useQuery<DiagnosisItem[]>({
+    queryKey: ['emr-diagnoses', encounterId],
+    queryFn: () => emrApi.getDiagnoses(encounterId),
+    enabled: isUuid(encounterId),
+    retry: false,
+  });
+
+  const { data: medOrders = [] } = useQuery<MedOrderItem[]>({
+    queryKey: ['emr-med-orders', encounterId],
+    queryFn: () => emrApi.getMedicationOrders(encounterId),
     enabled: isUuid(encounterId),
     retry: false,
   });
@@ -182,7 +240,7 @@ export default function EmrPage() {
     }
     setLookingUp(true);
     try {
-      const p = await resolvePatient(q);
+      const p = await resolvePatientByQuery(q);
       setMatchedPatient(p);
       setEncForm((prev) => ({ ...prev, patientId: p.uhid }));
       const list: Encounter[] = await emrApi.getPatientEncounters(p.id);
@@ -204,18 +262,27 @@ export default function EmrPage() {
     }
   };
 
+  useEffect(() => {
+    const initialQ = searchParams.get('encounterId') || searchParams.get('uhid') || searchParams.get('patientId');
+    if (initialQ) {
+      setLookupInput(initialQ);
+      void runSmartLookup(initialQ);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
   const openEncMut = useMutation({
     mutationFn: async (e: React.FormEvent) => {
       e.preventDefault();
       let resolvedPatientUuid: string | undefined;
       const rawPid = encForm.patientId.trim();
       if (rawPid) {
-        const resolved = await resolvePatient(rawPid);
+        const resolved = await resolvePatientByQuery(rawPid);
         resolvedPatientUuid = resolved.id;
         setMatchedPatient(resolved);
       }
       return emrApi.openEncounter({
-        branchId: String(user?.branchId ?? 1),
+        branchId: toBranchUuid(user?.branchId),
         departmentId: encForm.departmentId,
         patientId: resolvedPatientUuid,
         attendingDoctorId: user?.uuid || DEFAULT_UUID,
@@ -294,10 +361,94 @@ export default function EmrPage() {
 
   const closeEncMut = useMutation({
     mutationFn: () => emrApi.closeEncounter(encounterId, user?.uuid || DEFAULT_UUID),
-    onSuccess: () => {
+    onSuccess: (closed: Encounter) => {
       setErr('');
       setInfo('Encounter closed.');
+      setPatientEncounters((prev) => prev.map((e) => (e.id === closed.id ? closed : e)));
       qc.invalidateQueries({ queryKey: ['emr-encounter', encounterId] });
+    },
+    onError: onErr,
+  });
+
+  const diagMut = useMutation({
+    mutationFn: (e: React.FormEvent) => {
+      e.preventDefault();
+      return emrApi.addDiagnosis({
+        encounterId,
+        patientId: encounter?.patientId ?? matchedPatient?.id ?? undefined,
+        icd10Code: diagForm.icd10Code.trim().toUpperCase(),
+        description: diagForm.description.trim(),
+        diagnosisType: diagForm.diagnosisType,
+        isPrimary: diagForm.isPrimary,
+        diagnosedBy: user?.uuid || DEFAULT_UUID,
+        notes: diagForm.notes.trim() || undefined,
+      });
+    },
+    onSuccess: () => {
+      setErr('');
+      setInfo('Diagnosis added to clinical chart.');
+      setDiagForm({ icd10Code: '', description: '', diagnosisType: 'PROVISIONAL', isPrimary: false, notes: '' });
+      qc.invalidateQueries({ queryKey: ['emr-diagnoses', encounterId] });
+    },
+    onError: onErr,
+  });
+
+  const medOrderMut = useMutation({
+    mutationFn: (e: React.FormEvent) => {
+      e.preventDefault();
+      return emrApi.createMedicationOrder({
+        encounterId,
+        patientId: encounter?.patientId ?? matchedPatient?.id ?? undefined,
+        drugName: medForm.drugName.trim(),
+        genericName: medForm.genericName.trim() || undefined,
+        dose: Number(medForm.dose),
+        doseUnit: medForm.doseUnit.trim(),
+        route: medForm.route,
+        frequency: medForm.frequency.trim(),
+        durationDays: Number(medForm.durationDays) || undefined,
+        quantity: Number(medForm.quantity) || undefined,
+        instructions: medForm.instructions.trim() || undefined,
+        orderedBy: user?.uuid || DEFAULT_UUID,
+      });
+    },
+    onSuccess: () => {
+      setErr('');
+      setInfo('Medication order recorded in EMR.');
+      setMedForm({ ...medForm, drugName: '', genericName: '', instructions: '' });
+      qc.invalidateQueries({ queryKey: ['emr-med-orders', encounterId] });
+    },
+    onError: onErr,
+  });
+
+  const medStatusMut = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'hold' | 'discontinue' }) =>
+      action === 'hold'
+        ? emrApi.holdMedicationOrder(id, user?.uuid || DEFAULT_UUID, 'Clinical hold')
+        : emrApi.discontinueMedicationOrder(id, user?.uuid || DEFAULT_UUID, 'Discontinued by clinician'),
+    onSuccess: () => {
+      setErr('');
+      setInfo('Medication order status updated.');
+      qc.invalidateQueries({ queryKey: ['emr-med-orders', encounterId] });
+    },
+    onError: onErr,
+  });
+
+  const marAdminMut = useMutation({
+    mutationFn: (order: MedOrderItem) =>
+      emrApi.recordMedAdministration({
+        encounterId,
+        medicationOrderId: order.id,
+        scheduledAt: new Date().toISOString(),
+        administeredAt: new Date().toISOString(),
+        administeredBy: user?.uuid || DEFAULT_UUID,
+        doseGiven: order.dose,
+        doseUnit: order.doseUnit,
+        status: 'ADMINISTERED',
+        notes: 'Administered via EMR MAR',
+      }),
+    onSuccess: () => {
+      setErr('');
+      setInfo('MAR medication administration recorded.');
     },
     onError: onErr,
   });
@@ -365,6 +516,25 @@ export default function EmrPage() {
               </button>
             )}
           </form>
+
+          {quickPatients.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span style={{ color: 'var(--muted)' }}>Quick select patient:</span>
+              {quickPatients.map((qp) => (
+                <button
+                  key={qp.id}
+                  type="button"
+                  className={matchedPatient?.id === qp.id ? 'chip ok cursor-pointer' : 'chip duty cursor-pointer'}
+                  onClick={() => {
+                    setLookupInput(qp.uhid);
+                    void runSmartLookup(qp.uhid);
+                  }}
+                >
+                  {qp.uhid} · {qp.firstName} {qp.lastName}
+                </button>
+              ))}
+            </div>
+          )}
 
           {patientEncounters.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -568,16 +738,50 @@ export default function EmrPage() {
                     </p>
                   </div>
 
-                  {encounter.status !== 'CLOSED' && encounter.status !== 'CANCELLED' && (
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      onClick={() => closeEncMut.mutate()}
-                      disabled={closeEncMut.isPending}
-                    >
-                      {closeEncMut.isPending ? 'Closing…' : 'Close encounter'}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canAccessRoute(user?.roles, '/lab') && (
+                      <Link
+                        to={`/lab?patientId=${toNumericId(encounter.patientId ?? matchedPatient?.id, matchedPatient?.uhid)}&uhid=${encodeURIComponent(matchedPatient?.uhid || '')}`}
+                        className="btn ghost text-xs"
+                      >
+                        <FlaskConical size={14} strokeWidth={1.75} /> Lab Order
+                      </Link>
+                    )}
+                    {canAccessRoute(user?.roles, '/radiology') && (
+                      <Link
+                        to={`/radiology?patientId=${toNumericId(encounter.patientId ?? matchedPatient?.id, matchedPatient?.uhid)}&uhid=${encodeURIComponent(matchedPatient?.uhid || '')}`}
+                        className="btn ghost text-xs"
+                      >
+                        <Scan size={14} strokeWidth={1.75} /> Radiology
+                      </Link>
+                    )}
+                    {canAccessRoute(user?.roles, '/billing') && (
+                      <Link
+                        to={`/billing?encounterId=${encodeURIComponent(encounter.id)}&patientId=${encodeURIComponent(encounter.patientId ?? matchedPatient?.id ?? '')}`}
+                        className="btn ghost text-xs"
+                      >
+                        <CreditCard size={14} strokeWidth={1.75} /> Billing
+                      </Link>
+                    )}
+                    {canAccessRoute(user?.roles, '/ipd') && (encounter.patientId || matchedPatient?.id) && (
+                      <Link
+                        to={`/ipd?patientId=${encodeURIComponent(encounter.patientId ?? matchedPatient?.id ?? '')}&uhid=${encodeURIComponent(matchedPatient?.uhid || '')}`}
+                        className="btn ghost text-xs"
+                      >
+                        <BedDouble size={14} strokeWidth={1.75} /> Admit IPD
+                      </Link>
+                    )}
+                    {encounter.status !== 'CLOSED' && encounter.status !== 'CANCELLED' && (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => closeEncMut.mutate()}
+                        disabled={closeEncMut.isPending}
+                      >
+                        {closeEncMut.isPending ? 'Closing…' : 'Close encounter'}
+                      </button>
+                    )}
+                  </div>
                 </section>
 
                 {/* Vitals */}
@@ -853,6 +1057,254 @@ export default function EmrPage() {
                           )}
                         </div>
                       ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Diagnoses (ICD-10) */}
+                <section className="card space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+                    <h2 className="text-[17px] font-medium m-0 flex items-center gap-2">
+                      <Stethoscope size={16} strokeWidth={1.75} style={{ color: 'var(--green-700)' }} />
+                      Diagnoses ({diagnoses.length})
+                    </h2>
+                    <span className="tag">ICD-10</span>
+                  </div>
+
+                  {canWriteEmr && (
+                    <form className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end" onSubmit={(e) => diagMut.mutate(e)}>
+                      <div className="field">
+                        <label htmlFor="diag-code">ICD-10 Code *</label>
+                        <input
+                          id="diag-code"
+                          placeholder="e.g. J06.9"
+                          value={diagForm.icd10Code}
+                          onChange={(e) => setDiagForm({ ...diagForm, icd10Code: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="field sm:col-span-2">
+                        <label htmlFor="diag-desc">Description *</label>
+                        <input
+                          id="diag-desc"
+                          placeholder="Diagnosis description"
+                          value={diagForm.description}
+                          onChange={(e) => setDiagForm({ ...diagForm, description: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="diag-type">Type</label>
+                        <select
+                          id="diag-type"
+                          value={diagForm.diagnosisType}
+                          onChange={(e) => setDiagForm({ ...diagForm, diagnosisType: e.target.value })}
+                        >
+                          {['PROVISIONAL', 'FINAL', 'DIFFERENTIAL', 'ADMISSION', 'DISCHARGE'].map((t) => (
+                            <option key={t} value={t}>{t}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-2 text-xs h-[40px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={diagForm.isPrimary}
+                          onChange={(e) => setDiagForm({ ...diagForm, isPrimary: e.target.checked })}
+                        />
+                        Primary
+                      </label>
+                      <button type="submit" className="btn w-full" disabled={diagMut.isPending}>
+                        {diagMut.isPending ? 'Adding…' : 'Add'}
+                      </button>
+                    </form>
+                  )}
+
+                  {diagnoses.length > 0 && (
+                    <div className="t-wrap">
+                      <table className="t">
+                        <thead>
+                          <tr>
+                            <th>Code</th>
+                            <th>Description</th>
+                            <th>Type</th>
+                            <th>Primary</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {diagnoses.map((d) => (
+                            <tr key={d.id}>
+                              <td className="font-mono font-medium">{d.icd10Code}</td>
+                              <td>{d.description}</td>
+                              <td><span className="chip duty">{d.diagnosisType}</span></td>
+                              <td>{d.isPrimary ? <span className="chip ok">Primary</span> : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+
+                {/* Medication Orders (CPOE + MAR) */}
+                <section className="card space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+                    <h2 className="text-[17px] font-medium m-0 flex items-center gap-2">
+                      <Pill size={16} strokeWidth={1.75} style={{ color: 'var(--green-700)' }} />
+                      Prescriptions &amp; Medication Orders ({medOrders.length})
+                    </h2>
+                    <span className="tag">CPOE / MAR</span>
+                  </div>
+
+                  {canPrescribe && (
+                    <form className="grid grid-cols-2 sm:grid-cols-6 gap-3 items-end" onSubmit={(e) => medOrderMut.mutate(e)}>
+                      <div className="field col-span-2">
+                        <label htmlFor="med-drug">Drug Name *</label>
+                        <input
+                          id="med-drug"
+                          placeholder="e.g. Paracetamol"
+                          value={medForm.drugName}
+                          onChange={(e) => setMedForm({ ...medForm, drugName: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="med-dose">Dose *</label>
+                        <input
+                          id="med-dose"
+                          type="number"
+                          step="0.1"
+                          value={medForm.dose}
+                          onChange={(e) => setMedForm({ ...medForm, dose: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="med-unit">Unit *</label>
+                        <input
+                          id="med-unit"
+                          value={medForm.doseUnit}
+                          onChange={(e) => setMedForm({ ...medForm, doseUnit: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="med-route">Route</label>
+                        <select
+                          id="med-route"
+                          value={medForm.route}
+                          onChange={(e) => setMedForm({ ...medForm, route: e.target.value })}
+                        >
+                          {['ORAL', 'IV', 'IM', 'SC', 'TOPICAL', 'INHALATION', 'SUBLINGUAL'].map((r) => (
+                            <option key={r} value={r}>{r}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="med-freq">Frequency *</label>
+                        <input
+                          id="med-freq"
+                          placeholder="OD / BD / TDS"
+                          value={medForm.frequency}
+                          onChange={(e) => setMedForm({ ...medForm, frequency: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="med-days">Days</label>
+                        <input
+                          id="med-days"
+                          type="number"
+                          min={1}
+                          value={medForm.durationDays}
+                          onChange={(e) => setMedForm({ ...medForm, durationDays: e.target.value })}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="med-qty">Qty</label>
+                        <input
+                          id="med-qty"
+                          type="number"
+                          min={1}
+                          value={medForm.quantity}
+                          onChange={(e) => setMedForm({ ...medForm, quantity: e.target.value })}
+                        />
+                      </div>
+                      <div className="field col-span-2 sm:col-span-3">
+                        <label htmlFor="med-inst">Instructions</label>
+                        <input
+                          id="med-inst"
+                          placeholder="After food, SOS fever..."
+                          value={medForm.instructions}
+                          onChange={(e) => setMedForm({ ...medForm, instructions: e.target.value })}
+                        />
+                      </div>
+                      <button type="submit" className="btn col-span-2 sm:col-span-1 w-full" disabled={medOrderMut.isPending}>
+                        {medOrderMut.isPending ? 'Saving…' : 'Prescribe'}
+                      </button>
+                    </form>
+                  )}
+
+                  {medOrders.length > 0 && (
+                    <div className="t-wrap">
+                      <table className="t">
+                        <thead>
+                          <tr>
+                            <th>Drug</th>
+                            <th>Regimen</th>
+                            <th>Status</th>
+                            <th className="text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {medOrders.map((m) => (
+                            <tr key={m.id}>
+                              <td className="font-medium">{m.drugName}</td>
+                              <td className="text-xs">
+                                {m.dose} {m.doseUnit} · {m.route} · {m.frequency}
+                                {m.durationDays ? ` · ${m.durationDays}d` : ''}
+                              </td>
+                              <td>
+                                <span className={m.status === 'ACTIVE' ? 'chip ok' : m.status === 'ON_HOLD' ? 'chip warn' : 'chip bad'}>
+                                  {m.status}
+                                </span>
+                              </td>
+                              <td className="text-right">
+                                <div className="inline-flex gap-1.5 justify-end">
+                                  {m.status === 'ACTIVE' && canAdministerMar && (
+                                    <button
+                                      type="button"
+                                      className="btn ghost text-xs px-2"
+                                      onClick={() => marAdminMut.mutate(m)}
+                                      disabled={marAdminMut.isPending}
+                                    >
+                                      MAR Given
+                                    </button>
+                                  )}
+                                  {m.status === 'ACTIVE' && canPrescribe && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="btn ghost text-xs px-2"
+                                        onClick={() => medStatusMut.mutate({ id: m.id, action: 'hold' })}
+                                      >
+                                        Hold
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn ghost text-xs px-2"
+                                        style={{ color: 'var(--alert)' }}
+                                        onClick={() => medStatusMut.mutate({ id: m.id, action: 'discontinue' })}
+                                      >
+                                        Stop
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </section>

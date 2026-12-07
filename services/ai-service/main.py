@@ -11,12 +11,14 @@ Provides:
 import asyncio
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import Any, Optional
 
 import aio_pika
 import redis.asyncio as aioredis
 from fastapi import FastAPI, HTTPException, Header, Depends, BackgroundTasks
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings
@@ -26,12 +28,15 @@ import google.generativeai as genai
 
 # ── Settings ──────────────────────────────────────────────────────────────────
 class Settings(BaseSettings):
-    mysql_url: str = "mysql+pymysql://zaqsa:ZaqsaPass!@mysql:3306/zaqsa_db"
-    redis_url: str = "redis://:ZaqsaRedis!@redis:6379"
-    rabbitmq_url: str = "amqp://zaqsa:ZaqsaRabbit!@rabbitmq:5672"
+    mysql_url: str = ""
+    redis_url: str = ""
+    rabbitmq_url: str = ""
     openai_api_key: Optional[str] = None
     gemini_api_key: Optional[str] = None
     model_provider: str = "gemini"  # "openai" | "gemini"
+    frontend_url: str = ""
+    node_env: str = "production"
+    enable_docs: bool = False
 
     class Config:
         env_file = ".env"
@@ -49,7 +54,8 @@ rabbitmq_conn: Optional[aio_pika.abc.AbstractRobustConnection] = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global redis_client, rabbitmq_conn
-    redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
+    if settings.redis_url:
+        redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
     if settings.rabbitmq_url:
         rabbitmq_conn = await aio_pika.connect_robust(settings.rabbitmq_url)
         asyncio.create_task(consume_automation_events())
@@ -63,11 +69,26 @@ async def lifespan(app: FastAPI):
     if rabbitmq_conn:
         await rabbitmq_conn.close()
 
+_docs_enabled = settings.enable_docs and settings.node_env != "production"
 app = FastAPI(
     title="ZAQSA AI Service",
     version="1.0.0",
     description="Clinical AI drafts & automation — all outputs require clinician review",
     lifespan=lifespan,
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
+)
+
+_allowed_origins = [o.strip() for o in [settings.frontend_url] if o.strip()]
+if settings.node_env != "production":
+    _allowed_origins.extend(["http://localhost:3001", "http://localhost:5173"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(dict.fromkeys(_allowed_origins)),
+    allow_credentials=True,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 Instrumentator().instrument(app).expose(app)

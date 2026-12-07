@@ -1,11 +1,57 @@
-import React, { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { aiApi, authApi } from '../lib/api';
+import React, { useEffect, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { aiApi, authApi, orgApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
-import { ShieldCheck, Sparkles } from 'lucide-react';
+import { Clock, ShieldCheck, Sparkles } from 'lucide-react';
 
 export default function AdminSettingsPage() {
-  const { user } = useAuth();
+  const { user, refreshEntitlements } = useAuth();
+  const tenantId = user?.tenantId ?? 1;
+
+  // OPD Queue Mode Settings
+  const [queueMode, setQueueMode] = useState(Boolean(user?.queueMode));
+  const [openingMin, setOpeningMin] = useState(String(user?.queueOpeningMinutesBefore ?? 60));
+  const [timezone, setTimezone] = useState(user?.timezone ?? 'Asia/Kolkata');
+  const [qMsg, setQMsg] = useState('');
+  const [qErr, setQErr] = useState('');
+
+  const { data: queueSettings } = useQuery<{
+    queueMode: boolean;
+    queueOpeningMinutesBefore: number;
+    timezone: string;
+  }>({
+    queryKey: ['admin-queue-settings', tenantId],
+    queryFn: () => orgApi.getQueueSettings(tenantId),
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (!queueSettings) return;
+    setQueueMode(Boolean(queueSettings.queueMode));
+    setOpeningMin(String(queueSettings.queueOpeningMinutesBefore ?? 60));
+    setTimezone(queueSettings.timezone || 'Asia/Kolkata');
+  }, [queueSettings]);
+
+  const queueSettingsMut = useMutation({
+    mutationFn: (e: React.FormEvent) => {
+      e.preventDefault();
+      return orgApi.updateQueueSettings(tenantId, {
+        queueMode,
+        queueOpeningMinutesBefore: Math.max(0, Number(openingMin || 60)),
+        timezone: timezone.trim() || 'Asia/Kolkata',
+      });
+    },
+    onSuccess: async () => {
+      setQErr('');
+      setQMsg(queueMode ? 'OPD Token Queue mode enabled for this hospital.' : 'Switched back to slot-based appointment mode.');
+      await refreshEntitlements();
+    },
+    onError: (e: unknown) => {
+      const ex = e as { response?: { data?: { detail?: string; error?: string; message?: string } } };
+      setQMsg('');
+      setQErr(ex?.response?.data?.detail ?? ex?.response?.data?.error ?? ex?.response?.data?.message ?? 'Failed to save queue settings');
+    },
+  });
 
   // MFA Setup
   const [mfaSecret, setMfaSecret] = useState<{ secret: string; qrCodeUri: string } | null>(null);
@@ -74,6 +120,69 @@ export default function AdminSettingsPage() {
       </header>
 
       <div className="dash-grid">
+        {/* OPD Token Queue Mode */}
+        <section className="panel span-12 space-y-4">
+          <div className="panel-head mb-0">
+            <h2 className="flex items-center gap-2">
+              <Clock size={18} strokeWidth={1.5} style={{ color: 'var(--green-deep)' }} />
+              OPD Token Queue &amp; Timing Settings
+            </h2>
+          </div>
+
+          <p className="text-xs m-0" style={{ color: 'var(--muted)' }}>
+            Switch outpatient scheduling between legacy appointment slots and live session-based token queues without losing existing data.
+          </p>
+
+          {qErr && (
+            <div role="alert" className="px-4 py-3 text-sm" style={{ border: '1px solid var(--alert)', background: 'var(--alert-bg)', color: 'var(--alert)' }}>
+              {qErr}
+            </div>
+          )}
+          {qMsg && (
+            <div role="status" className="px-4 py-3 text-sm" style={{ border: '1px solid var(--green-700)', background: 'var(--green-tint)', color: 'var(--ink)' }}>
+              {qMsg}
+            </div>
+          )}
+
+          <form onSubmit={(e) => queueSettingsMut.mutate(e)} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            <label className="flex items-center gap-2.5 text-sm font-medium cursor-pointer pb-2">
+              <input
+                type="checkbox"
+                checked={queueMode}
+                onChange={(e) => setQueueMode(e.target.checked)}
+                className="w-4 h-4 accent-[var(--green-700)]"
+              />
+              <span>Enable OPD Token Queue Mode</span>
+            </label>
+
+            <div className="field">
+              <label htmlFor="q-open-min">Opens before session (min)</label>
+              <input
+                id="q-open-min"
+                type="number"
+                min={0}
+                max={720}
+                value={openingMin}
+                onChange={(e) => setOpeningMin(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="q-tz">Hospital Time Zone</label>
+              <input
+                id="q-tz"
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+                placeholder="Asia/Kolkata"
+              />
+            </div>
+
+            <button type="submit" className="btn" disabled={queueSettingsMut.isPending}>
+              {queueSettingsMut.isPending ? 'Saving…' : 'Save queue settings'}
+            </button>
+          </form>
+        </section>
+
         {/* 2FA MFA Setup */}
         <section className="panel span-6 space-y-4">
           <div className="panel-head mb-0">
@@ -161,7 +270,8 @@ export default function AdminSettingsPage() {
           </div>
 
           <p className="text-xs" style={{ color: 'var(--muted)' }}>
-            Non-autonomous draft analysis via `ai-service` (`/ai/drug-interactions`) — pharmacist review required.
+            Non-autonomous draft analysis via <code className="font-mono">ai-service</code> (
+            <code className="font-mono">/ai/drug-interactions</code>) — pharmacist review required.
           </p>
 
           <form className="space-y-3" onSubmit={(e) => aiMut.mutate(e)}>

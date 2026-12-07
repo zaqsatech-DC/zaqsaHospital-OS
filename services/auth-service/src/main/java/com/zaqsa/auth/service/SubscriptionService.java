@@ -1,5 +1,7 @@
 package com.zaqsa.auth.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaqsa.auth.dto.SuperAdminDtos.*;
 import com.zaqsa.auth.entity.*;
 import com.zaqsa.auth.repository.*;
@@ -17,6 +19,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class SubscriptionService {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final TenantRepository tenantRepository;
     private final TenantSubscriptionRepository subscriptionRepository;
@@ -143,6 +147,12 @@ public class SubscriptionService {
                 .tenantStatus(tenant != null ? tenant.getStatus().name() : "ACTIVE")
                 .planCode(planCode)
                 .subscriptionStatus(sub != null ? sub.getSubscriptionStatus() : "ACTIVE")
+                .queueMode(tenant != null && Boolean.TRUE.equals(tenant.getQueueMode()))
+                .queueOpeningMinutesBefore(tenant != null && tenant.getQueueOpeningMinutesBefore() != null
+                        ? tenant.getQueueOpeningMinutesBefore() : 60)
+                .timezone(tenant != null && tenant.getTimezone() != null ? tenant.getTimezone() : "Asia/Kolkata")
+                .isDemo(tenant != null && Boolean.TRUE.equals(tenant.getIsDemo()))
+                .demoIgnoreSessionHours(tenant != null && Boolean.TRUE.equals(tenant.getDemoIgnoreSessionHours()))
                 .enabledFeatures(enabled)
                 .featureMap(map)
                 .build();
@@ -256,9 +266,10 @@ public class SubscriptionService {
         if (req.getAdminUsername() != null && !req.getAdminUsername().isBlank()) {
             Role adminRole = roleRepository.findByTenantIdAndSlug(tid, "HOSPITAL_ADMIN")
                     .orElseThrow(() -> new IllegalStateException("HOSPITAL_ADMIN role not provisioned"));
-            String rawPass = (req.getAdminPassword() != null && !req.getAdminPassword().isBlank())
-                    ? req.getAdminPassword()
-                    : "Password@123";
+            if (req.getAdminPassword() == null || req.getAdminPassword().isBlank()) {
+                throw new IllegalArgumentException("adminPassword is required when creating a hospital admin account");
+            }
+            String rawPass = req.getAdminPassword();
             userRepository.save(User.builder()
                     .tenantId(tid)
                     .branchId(branch.getId())
@@ -331,6 +342,16 @@ public class SubscriptionService {
         if (req.getExpiresAt() != null) sub.setExpiresAt(req.getExpiresAt());
         if (req.getNotes() != null) sub.setNotes(req.getNotes());
         sub.setUpdatedBy(actor);
+
+        if (req.getQueueMode() != null) {
+            tenant.setQueueMode(req.getQueueMode());
+        }
+        if (req.getQueueOpeningMinutesBefore() != null && req.getQueueOpeningMinutesBefore() >= 0) {
+            tenant.setQueueOpeningMinutesBefore(req.getQueueOpeningMinutesBefore());
+        }
+        if (req.getTimezone() != null && !req.getTimezone().isBlank()) {
+            tenant.setTimezone(req.getTimezone().trim());
+        }
 
         if (req.getFeatures() != null && !req.getFeatures().isEmpty()) {
             for (Map.Entry<String, Boolean> entry : req.getFeatures().entrySet()) {
@@ -428,6 +449,22 @@ public class SubscriptionService {
                 .address(t.getAddress())
                 .countryCode(t.getCountryCode())
                 .timezone(t.getTimezone())
+                .queueMode(Boolean.TRUE.equals(t.getQueueMode()))
+                .queueOpeningMinutesBefore(t.getQueueOpeningMinutesBefore() != null ? t.getQueueOpeningMinutesBefore() : 60)
+                .isDemo(Boolean.TRUE.equals(t.getIsDemo()))
+                .demoIgnoreSessionHours(Boolean.TRUE.equals(t.getDemoIgnoreSessionHours()))
+                .tagline(t.getTagline())
+                .aboutText(t.getAboutText())
+                .heroHeadline(t.getHeroHeadline())
+                .heroSubline(t.getHeroSubline())
+                .heroImageUrl(t.getHeroImageUrl())
+                .campusImageUrl(t.getCampusImageUrl())
+                .logoUrl(t.getLogoUrl())
+                .establishedYear(t.getEstablishedYear())
+                .facilities(parseFacilities(t.getFacilitiesJson()))
+                .emergencyPhone(t.getEmergencyPhone())
+                .bookingPhone(t.getBookingPhone())
+                .admissionPhone(t.getAdmissionPhone())
                 .branchCount(branchRepository.findAllByTenantIdOrderByNameAsc(t.getId()).size())
                 .userCount(userRepository.countByTenantIdAndDeletedAtIsNull(t.getId()))
                 .subscription(subDto)
@@ -435,6 +472,15 @@ public class SubscriptionService {
                 .features(featureList)
                 .createdAt(t.getCreatedAt())
                 .build();
+    }
+
+    private List<String> parseFacilities(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) return List.of();
+        try {
+            return JSON.readValue(rawJson, new TypeReference<List<String>>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 
     private record SubscriptionDefaults(BigDecimal monthlyPrice, int maxBranches, int maxUsers) {}

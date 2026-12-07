@@ -1,14 +1,20 @@
 ﻿# ZAQSA Hospital OS — End-to-End API & Frontend Integration Test
-# Runs through API Gateway (http://127.0.0.1:8080) and Frontend Nginx (http://127.0.0.1:3001)
+# Runs through API Gateway and Frontend Nginx using parameterized URLs and credentials.
 param(
-    [string]$BaseUrl = "http://127.0.0.1:8080",
-    [string]$FrontendUrl = "http://127.0.0.1:3001"
+    [string]$BaseUrl = $env:API_BASE_URL,
+    [string]$FrontendUrl = $env:FRONTEND_URL,
+    [string]$Username = $(if ($env:TEST_USERNAME) { $env:TEST_USERNAME } else { "admin" }),
+    [string]$Password = $env:TEST_PASSWORD,
+    [int]$TenantId = 1
 )
 
 $ErrorActionPreference = "Stop"
+if (-not $BaseUrl) { throw "Set -BaseUrl or API_BASE_URL environment variable." }
+if (-not $FrontendUrl) { throw "Set -FrontendUrl or FRONTEND_URL environment variable." }
+if (-not $Password) { throw "Set -Password or TEST_PASSWORD environment variable." }
 
-Write-Host "1. Logging in as seeded admin..." -ForegroundColor Cyan
-$loginBody = @{ username = "admin"; password = "Password@123"; tenantId = 1 } | ConvertTo-Json
+Write-Host "1. Logging in..." -ForegroundColor Cyan
+$loginBody = @{ username = $Username; password = $Password; tenantId = $TenantId } | ConvertTo-Json
 $loginResp = Invoke-RestMethod -Uri "$BaseUrl/auth/login" -Method POST -Body $loginBody -ContentType "application/json" -TimeoutSec 20
 $token = $loginResp.accessToken
 if (-not $token) { throw "Failed to obtain JWT accessToken" }

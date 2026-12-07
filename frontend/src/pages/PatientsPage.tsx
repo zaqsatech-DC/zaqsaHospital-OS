@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { patientApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -20,15 +20,28 @@ type WorkspaceTab = 'list' | 'register' | 'duplicates' | 'config';
 
 export default function PatientsPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const canWrite = canWritePatients(user?.roles);
+  const initialUhid = searchParams.get('uhid') || '';
+  const initialPatientId = searchParams.get('id') || null;
 
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('list');
-  const [query, setQuery] = useState('');
-  const [searchInput, setSearchInput] = useState('');
+  const [query, setQuery] = useState(initialUhid);
+  const [searchInput, setSearchInput] = useState(initialUhid);
   const [genderFilter, setGenderFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialPatientId);
   const [bannerMsg, setBannerMsg] = useState('');
+
+  useEffect(() => {
+    const pid = searchParams.get('id');
+    const uhid = searchParams.get('uhid');
+    if (pid) setSelectedId(pid);
+    if (uhid) {
+      setSearchInput(uhid);
+      setQuery(uhid);
+    }
+  }, [searchParams]);
 
   const { data: config } = useQuery<RegistrationConfig>({
     queryKey: ['patient-reg-config'],
@@ -85,7 +98,7 @@ export default function PatientsPage() {
       <section className="hero">
         <div className="hero-inner">
           <div className="crumb">
-            <Link to="/dashboard">Home</Link> / Patients
+            <Link to="/app/dashboard">Home</Link> / Patients
           </div>
           <div className="eyebrow">Patient Registration &amp; MPI</div>
           <h1>Patient registry</h1>

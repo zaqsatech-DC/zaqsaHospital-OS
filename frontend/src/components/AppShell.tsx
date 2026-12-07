@@ -12,28 +12,28 @@ import { ZaqsaLogo } from './ZaqsaLogo';
 import clsx from 'clsx';
 
 const NAV = [
-  { label: 'Dashboard',    href: '/dashboard',    icon: LayoutDashboard },
-  { label: 'Patients',     href: '/patients',     icon: Users },
-  { label: 'Appointments', href: '/appointments', icon: Calendar },
-  { label: 'EMR',          href: '/emr',          icon: FileText },
-  { label: 'Billing',      href: '/billing',      icon: CreditCard },
-  { label: 'IPD',          href: '/ipd',          icon: BriefcaseMedical },
-  { label: 'Pharmacy',     href: '/pharmacy',     icon: Pill },
-  { label: 'Lab',          href: '/lab',          icon: FlaskConical },
-  { label: 'Radiology',    href: '/radiology',    icon: Scan },
-  { label: 'Inventory',    href: '/inventory',    icon: ShoppingCart },
-  { label: 'HR & Payroll', href: '/hr',           icon: UserCheck },
-  { label: 'Attendance',   href: '/attendance',   icon: Fingerprint },
-  { label: 'Reports',      href: '/reports',      icon: BarChart3 },
+  { label: 'Dashboard',    href: '/app/dashboard',    icon: LayoutDashboard },
+  { label: 'Patients',     href: '/app/patients',     icon: Users },
+  { label: 'Appointments', href: '/app/appointments', icon: Calendar },
+  { label: 'EMR',          href: '/app/emr',          icon: FileText },
+  { label: 'Billing',      href: '/app/billing',      icon: CreditCard },
+  { label: 'IPD',          href: '/app/ipd',          icon: BriefcaseMedical },
+  { label: 'Pharmacy',     href: '/app/pharmacy',     icon: Pill },
+  { label: 'Lab',          href: '/app/lab',          icon: FlaskConical },
+  { label: 'Radiology',    href: '/app/radiology',    icon: Scan },
+  { label: 'Inventory',    href: '/app/inventory',    icon: ShoppingCart },
+  { label: 'HR & Payroll', href: '/app/hr',           icon: UserCheck },
+  { label: 'Attendance',   href: '/app/attendance',   icon: Fingerprint },
+  { label: 'Reports',      href: '/app/reports',      icon: BarChart3 },
 ];
 
 const ADMIN_NAV = [
-  { label: 'Organisation', href: '/admin/org',    icon: Building2 },
-  { label: 'Settings',     href: '/admin',        icon: Settings },
+  { label: 'Organisation', href: '/app/admin/org',    icon: Building2 },
+  { label: 'Settings',     href: '/app/admin',        icon: Settings },
 ];
 
 const SUPER_ADMIN_NAV = [
-  { label: 'Super Admin',  href: '/superadmin',   icon: Crown },
+  { label: 'Super Admin',  href: '/app/superadmin',   icon: Crown },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -47,15 +47,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const isActive = (href: string) =>
-    href === '/dashboard' || href === '/admin' || href === '/superadmin'
+    href === '/app/dashboard' || href === '/app/admin' || href === '/app/superadmin'
       ? location.pathname === href
       : location.pathname === href || location.pathname.startsWith(`${href}/`);
 
   const superAdmin = isSuperAdminRole(user?.roles);
 
+  const dynamicNav = NAV.map((item) =>
+    item.href === '/app/appointments' && user?.queueMode
+      ? { ...item, label: 'OPD Queue' }
+      : item,
+  );
+
   const visibleTabs = [
     ...(superAdmin ? SUPER_ADMIN_NAV : []),
-    ...NAV.filter(
+    ...dynamicNav.filter(
       (item) =>
         canAccessRoute(user?.roles, item.href) &&
         isFeatureEnabled(user?.enabledFeatures, item.href, user?.roles),
@@ -139,7 +145,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               Public Portal
             </Link>
             {canAccessRoute(user?.roles, '/emr') && isFeatureEnabled(user?.enabledFeatures, '/emr', user?.roles) && (
-              <Link to="/emr" className="strip-link urgent">
+              <Link to="/app/emr" className="strip-link urgent">
                 Emergency ↗
               </Link>
             )}
@@ -150,7 +156,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main White Navigation Bar */}
       <header className="bar">
         <div className="bar-inner">
-          <Link to={superAdmin ? '/superadmin' : '/dashboard'} className="brand-mark">
+          <Link to={superAdmin ? '/app/superadmin' : '/app/dashboard'} className="brand-mark">
             <ZaqsaLogo subtitle={superAdmin ? 'Platform Super Admin' : 'Hospital OS'} size="md" />
           </Link>
 
@@ -215,6 +221,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <main className="flex-1">{children}</main>
+
+      {user?.isDemo === true && (
+        <footer
+          className="px-4 py-2 text-center text-xs border-t"
+          style={{ background: 'var(--mint-50)', borderColor: 'var(--line)', color: 'var(--muted)' }}
+        >
+          Demonstration data. All names, numbers and photos are fictional.
+        </footer>
+      )}
     </div>
   );
 }

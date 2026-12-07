@@ -342,7 +342,7 @@ export default function HrPage({ initialTab = 'staff' }: { initialTab?: HrTab })
       <section className="hero">
         <div className="hero-inner flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
-            <div className="crumb">Home / Attendance</div>
+            <div className="crumb">{tab === 'attendance' ? 'Home / Attendance' : 'Home / HR & Payroll'}</div>
             <div className="eyebrow">Workforce &amp; Biometrics</div>
             <h1>HR, Biometric Attendance &amp; Payroll</h1>
             <p>Staff directory, fingerprint attendance timestamps for every employee and monthly payroll runs.</p>

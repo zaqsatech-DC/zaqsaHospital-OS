@@ -34,6 +34,15 @@ public class Department {
     @Column(name = "head_staff_id")
     private Long headStaffId;
 
+    @Column(name = "summary", length = 255)
+    private String summary;
+
+    @Column(name = "description", columnDefinition = "TEXT")
+    private String description;
+
+    @Column(name = "icon_key", length = 60)
+    private String iconKey;
+
     @Column(name = "is_active")
     @Builder.Default
     private Boolean isActive = true;

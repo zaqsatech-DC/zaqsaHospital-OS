@@ -37,18 +37,20 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        include: ${ACTUATOR_EXPOSURE:health}
   endpoint:
     health:
-      show-details: when_authorized
+      show-details: ${ACTUATOR_HEALTH_DETAILS:never}
   metrics:
     tags:
       application: ${spring.application.name}
 
 springdoc:
   api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
     path: /swagger-ui.html
 
 zaqsa:

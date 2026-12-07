@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { appointmentApi, orgApi } from '../lib/api';
+import { appointmentApi, orgApi, patientApi, publicApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
-import { isDoctorRole } from '../lib/roles';
-import { Calendar, Clock, Plus, Ticket, Ban } from 'lucide-react';
+import { canAccessRoute, isDoctorRole } from '../lib/roles';
+import { localToday, resolvePatientByQuery, toNumericId } from '../lib/ids';
+import { Calendar, Clock, Plus, Ticket, Ban, Search, FileText } from 'lucide-react';
+import OpdQueueWorkspace from '../components/queue/OpdQueueWorkspace';
 
 interface SlotItem {
   id: number;
@@ -40,6 +42,20 @@ interface DeptItem {
   code: string;
 }
 
+interface DoctorOption {
+  id: number;
+  fullName: string;
+  departmentId?: number;
+}
+
+interface PatientMatch {
+  id: string;
+  uhid: string;
+  firstName: string;
+  lastName: string;
+  phone?: string;
+}
+
 function getStatusChipClass(status: string): string {
   switch (status) {
     case 'COMPLETED':
@@ -56,12 +72,21 @@ function getStatusChipClass(status: string): string {
 
 export default function AppointmentsPage() {
   const { user } = useAuth();
-  const qc = useQueryClient();
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const doctorUser = isDoctorRole(user?.roles) && Boolean(user?.id);
+  if (user?.queueMode) {
+    return <OpdQueueWorkspace />;
+  }
+  return <LegacySlotAppointmentsPage />;
+}
 
-  const [doctorId, setDoctorId] = useState(() => (doctorUser ? String(user!.id) : '1'));
+function LegacySlotAppointmentsPage() {
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const qc = useQueryClient();
+  const today = localToday();
+  const doctorUser = isDoctorRole(user?.roles) && Boolean(user?.id);
+  const canEmr = canAccessRoute(user?.roles, '/emr');
+
+  const [doctorId, setDoctorId] = useState(() => (doctorUser ? String(user!.id) : ''));
   const [departmentId, setDepartmentId] = useState('1');
   const [date, setDate] = useState(today);
   const [viewMode, setViewMode] = useState<'queue' | 'doctor'>(() => (doctorUser ? 'doctor' : 'queue'));
@@ -71,19 +96,62 @@ export default function AppointmentsPage() {
   // Slot creation form
   const [slotForm, setSlotForm] = useState({ startTime: '09:00', endTime: '09:30', maxCapacity: '2' });
 
+  // Patient picker state for booking
+  const [patientQuery, setPatientQuery] = useState(() => searchParams.get('uhid') || '');
+  const [patientMatches, setPatientMatches] = useState<PatientMatch[]>([]);
+
   // Booking form
   const [bookForm, setBookForm] = useState({
     slotId: '',
     patientId: '1',
-    patientUhid: 'MUM2026000001',
+    patientUhid: searchParams.get('uhid') || 'MUM2026000001',
+    patientName: '',
     appointmentType: 'SCHEDULED',
     chiefComplaint: '',
   });
 
-  const { data: departments = [] } = useQuery<DeptItem[]>({
+  const { data: catalog } = useQuery<{ departments?: DeptItem[]; doctors?: DoctorOption[] }>({
+    queryKey: ['appt-catalog', user?.tenantId ?? 1, user?.branchId ?? 1],
+    queryFn: () => publicApi.getCatalog(user?.tenantId ?? 1, user?.branchId ?? 1),
+    retry: false,
+  });
+
+  const { data: orgDepts = [] } = useQuery<DeptItem[]>({
     queryKey: ['appt-departments', user?.branchId ?? 1],
     queryFn: () => orgApi.listDepartments(user?.branchId ?? 1),
+    retry: false,
   });
+
+  const departments = (orgDepts.length > 0 ? orgDepts : catalog?.departments ?? []);
+  const doctors = catalog?.doctors ?? [];
+
+  useEffect(() => {
+    if (doctorUser && user?.id) {
+      setDoctorId(String(user.id));
+      return;
+    }
+    if (doctors.length > 0 && !doctorId) {
+      const matching = doctors.find((d) => String(d.departmentId ?? '') === departmentId) ?? doctors[0];
+      if (matching) setDoctorId(String(matching.id));
+    }
+  }, [doctors, doctorId, departmentId, doctorUser, user?.id]);
+
+  useEffect(() => {
+    const uhidParam = searchParams.get('uhid');
+    if (!uhidParam) return;
+    void resolvePatientByQuery(uhidParam)
+      .then((p) => {
+        setBookForm((prev) => ({
+          ...prev,
+          patientId: String(p.numericId),
+          patientUhid: p.uhid,
+          patientName: `${p.firstName} ${p.lastName}`.trim(),
+        }));
+      })
+      .catch(() => {
+        /* leave input prefilled */
+      });
+  }, [searchParams]);
 
   const { data: slots = [], isLoading: loadingSlots } = useQuery<SlotItem[]>({
     queryKey: ['slots', doctorId, date],
@@ -95,16 +163,50 @@ export default function AppointmentsPage() {
     queryKey: ['dept-queue', departmentId, date],
     queryFn: () => appointmentApi.getDepartmentQueue(Number(departmentId), date),
     enabled: viewMode === 'queue' && Number(departmentId) > 0 && !!date,
+    refetchInterval: 15_000,
   });
 
   const { data: doctorVisits = [], isLoading: loadingDoctorVisits } = useQuery<AppointmentItem[]>({
     queryKey: ['doctor-visits', doctorId, date],
     queryFn: () => appointmentApi.getDoctorAppointments(Number(doctorId), date),
     enabled: viewMode === 'doctor' && Number(doctorId) > 0 && !!date,
+    refetchInterval: 15_000,
   });
 
   const activeRows = viewMode === 'queue' ? queue : doctorVisits;
   const loadingRows = viewMode === 'queue' ? loadingQueue : loadingDoctorVisits;
+  const selectedDoctor = doctors.find((d) => String(d.id) === doctorId);
+  const selectedDept = departments.find((d) => String(d.id) === departmentId);
+
+  const invalidateAllAppointmentViews = () => {
+    qc.invalidateQueries({ queryKey: ['slots', doctorId, date] });
+    qc.invalidateQueries({ queryKey: ['dept-queue', departmentId, date] });
+    qc.invalidateQueries({ queryKey: ['doctor-visits', doctorId, date] });
+    qc.invalidateQueries({ queryKey: ['dashboard-doctor-visits'] });
+    qc.invalidateQueries({ queryKey: ['dashboard-opd-queue'] });
+    qc.invalidateQueries({ queryKey: ['public-slots'] });
+    qc.invalidateQueries({ queryKey: ['rep-opd'] });
+  };
+
+  const handlePatientSearch = async () => {
+    setErr('');
+    try {
+      const res = await patientApi.search(patientQuery.trim(), 0, 5);
+      const list = Array.isArray(res?.content) ? (res.content as PatientMatch[]) : [];
+      setPatientMatches(list);
+      if (list.length === 1) {
+        const p = list[0];
+        setBookForm((prev) => ({
+          ...prev,
+          patientId: String(toNumericId(p.id, p.uhid)),
+          patientUhid: p.uhid,
+          patientName: `${p.firstName} ${p.lastName}`.trim(),
+        }));
+      }
+    } catch {
+      setErr('Unable to search patients.');
+    }
+  };
 
   const onErr = (e: unknown) => {
     const ex = e as { response?: { data?: { message?: string; detail?: string; error?: string } } };
@@ -129,7 +231,7 @@ export default function AppointmentsPage() {
     onSuccess: () => {
       setErr('');
       setInfo('Slot created.');
-      qc.invalidateQueries({ queryKey: ['slots', doctorId, date] });
+      invalidateAllAppointmentViews();
     },
     onError: onErr,
   });
@@ -138,19 +240,32 @@ export default function AppointmentsPage() {
     mutationFn: (id: number) => appointmentApi.blockSlot(id, 'Blocked via UI'),
     onSuccess: () => {
       setErr('');
-      qc.invalidateQueries({ queryKey: ['slots', doctorId, date] });
+      invalidateAllAppointmentViews();
     },
     onError: onErr,
   });
 
   const bookMut = useMutation({
-    mutationFn: (e: React.FormEvent) => {
+    mutationFn: async (e: React.FormEvent) => {
       e.preventDefault();
+      let resolvedNumId = Number(bookForm.patientId);
+      let resolvedUhid = bookForm.patientUhid.trim().toUpperCase();
+      if (resolvedUhid) {
+        try {
+          const p = await resolvePatientByQuery(resolvedUhid);
+          resolvedNumId = p.numericId;
+          resolvedUhid = p.uhid;
+        } catch {
+          /* allow explicit numeric ID if lookup unavailable */
+        }
+      }
       return appointmentApi.book({
-        patientId: Number(bookForm.patientId),
-        patientUhid: bookForm.patientUhid.trim(),
+        patientId: resolvedNumId,
+        patientUhid: resolvedUhid,
         doctorId: Number(doctorId),
+        doctorName: selectedDoctor?.fullName || undefined,
         departmentId: Number(departmentId),
+        departmentName: selectedDept?.name || undefined,
         slotId: Number(bookForm.slotId),
         appointmentType: bookForm.appointmentType,
         branchId: String(user?.branchId ?? 1),
@@ -161,30 +276,27 @@ export default function AppointmentsPage() {
       setErr('');
       setInfo(`Appointment #${created.id} booked for ${created.patientUhid}`);
       setBookForm({ ...bookForm, chiefComplaint: '' });
-      qc.invalidateQueries({ queryKey: ['slots', doctorId, date] });
-      qc.invalidateQueries({ queryKey: ['dept-queue', departmentId, date] });
-      qc.invalidateQueries({ queryKey: ['doctor-visits', doctorId, date] });
+      invalidateAllAppointmentViews();
     },
     onError: onErr,
   });
 
   const tokenMut = useMutation({
     mutationFn: (id: number) => appointmentApi.generateToken(id),
-    onSuccess: (resp: { tokenNumber?: string }) => {
+    onSuccess: (resp: { tokenNumber?: string; formattedToken?: string }) => {
       setErr('');
-      setInfo(`Token issued: ${resp.tokenNumber ?? 'OK'}`);
-      qc.invalidateQueries({ queryKey: ['dept-queue', departmentId, date] });
-      qc.invalidateQueries({ queryKey: ['doctor-visits', doctorId, date] });
+      setInfo(`Token issued: ${resp.formattedToken ?? resp.tokenNumber ?? 'OK'}`);
+      invalidateAllAppointmentViews();
     },
     onError: onErr,
   });
 
   const statusMut = useMutation({
-    mutationFn: ({ id, status }: { id: number; status: string }) => appointmentApi.updateStatus(id, { status }),
+    mutationFn: ({ id, status }: { id: number; status: string }) =>
+      appointmentApi.updateStatus(id, { status, updatedBy: user?.username }),
     onSuccess: () => {
       setErr('');
-      qc.invalidateQueries({ queryKey: ['dept-queue', departmentId, date] });
-      qc.invalidateQueries({ queryKey: ['doctor-visits', doctorId, date] });
+      invalidateAllAppointmentViews();
     },
     onError: onErr,
   });
@@ -195,7 +307,7 @@ export default function AppointmentsPage() {
       <section className="hero">
         <div className="hero-inner">
           <div className="crumb">
-            <Link to="/dashboard">Home</Link> / Appointments
+            <Link to="/app/dashboard">Home</Link> / Appointments
           </div>
           <div className="eyebrow">Outpatient Schedule</div>
           <h1>Appointments &amp; Queue</h1>
@@ -227,16 +339,31 @@ export default function AppointmentsPage() {
           </div>
 
           <div className="field">
-            <label htmlFor="appt-doc-id">Doctor ID</label>
-            <input
-              id="appt-doc-id"
-              aria-label="Doctor ID"
-              type="number"
-              min={1}
-              value={doctorId}
-              onChange={(e) => setDoctorId(e.target.value)}
-              placeholder="Doctor ID"
-            />
+            <label htmlFor="appt-doc-id">Doctor</label>
+            {doctors.length > 0 ? (
+              <select
+                id="appt-doc-id"
+                aria-label="Doctor"
+                value={doctorId}
+                onChange={(e) => setDoctorId(e.target.value)}
+              >
+                {doctors.map((d) => (
+                  <option key={d.id} value={String(d.id)}>
+                    {d.fullName} (ID #{d.id})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id="appt-doc-id"
+                aria-label="Doctor ID"
+                type="number"
+                min={1}
+                value={doctorId}
+                onChange={(e) => setDoctorId(e.target.value)}
+                placeholder="Doctor ID"
+              />
+            )}
           </div>
 
           <div className="field">
@@ -421,6 +548,48 @@ export default function AppointmentsPage() {
             </h2>
 
             <div className="field">
+              <label htmlFor="book-patient-search">Find registered patient (Name / UHID / Mobile)</label>
+              <div className="flex gap-2">
+                <input
+                  id="book-patient-search"
+                  placeholder="Search patient..."
+                  value={patientQuery}
+                  onChange={(e) => setPatientQuery(e.target.value)}
+                />
+                <button type="button" className="btn ghost shrink-0" onClick={() => void handlePatientSearch()}>
+                  <Search size={14} strokeWidth={1.75} /> Find
+                </button>
+              </div>
+              {patientMatches.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {patientMatches.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="chip duty cursor-pointer"
+                      onClick={() => {
+                        setBookForm({
+                          ...bookForm,
+                          patientId: String(toNumericId(p.id, p.uhid)),
+                          patientUhid: p.uhid,
+                          patientName: `${p.firstName} ${p.lastName}`.trim(),
+                        });
+                        setPatientMatches([]);
+                      }}
+                    >
+                      {p.uhid} · {p.firstName} {p.lastName}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {bookForm.patientName && (
+                <div className="text-xs mt-1" style={{ color: 'var(--green-700)' }}>
+                  Selected: <b>{bookForm.patientName}</b> ({bookForm.patientUhid})
+                </div>
+              )}
+            </div>
+
+            <div className="field">
               <label htmlFor="book-slot">Slot ID *</label>
               <input
                 id="book-slot"
@@ -603,6 +772,16 @@ export default function AppointmentsPage() {
                               Check In
                             </button>
                           )}
+                          {a.status === 'CHECKED_IN' && (
+                            <button
+                              type="button"
+                              onClick={() => statusMut.mutate({ id: a.id, status: 'IN_PROGRESS' })}
+                              disabled={statusMut.isPending}
+                              className="btn ghost px-2.5 text-xs"
+                            >
+                              Start Consult
+                            </button>
+                          )}
                           {(a.status === 'CHECKED_IN' || a.status === 'IN_PROGRESS') && (
                             <button
                               type="button"
@@ -612,6 +791,15 @@ export default function AppointmentsPage() {
                             >
                               Complete
                             </button>
+                          )}
+                          {canEmr && (
+                            <Link
+                              to={`/emr?uhid=${encodeURIComponent(a.patientUhid)}`}
+                              className="btn ghost px-2.5 text-xs"
+                              title={`Open EMR chart for ${a.patientUhid}`}
+                            >
+                              <FileText size={13} strokeWidth={1.75} /> EMR
+                            </Link>
                           )}
                           {a.status !== 'COMPLETED' && a.status !== 'CANCELLED' && (
                             <button

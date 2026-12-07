@@ -49,8 +49,9 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
         WHERE p.tenantId = :tenantId
           AND p.status <> 'MERGED'
           AND (
-               (:phone IS NOT NULL AND :phone <> '' AND :firstName IS NOT NULL AND :firstName <> '' AND :dob IS NOT NULL
-                AND p.phone = :phone AND LOWER(p.firstName) = LOWER(:firstName) AND p.dateOfBirth = :dob)
+               (:phone IS NOT NULL AND :phone <> '' AND :firstName IS NOT NULL AND :firstName <> ''
+                AND p.phone = :phone AND LOWER(p.firstName) = LOWER(:firstName)
+                AND (:dob IS NULL OR p.dateOfBirth IS NULL OR p.dateOfBirth = :dob))
             OR (:firstName IS NOT NULL AND :firstName <> '' AND :lastName IS NOT NULL AND :lastName <> '' AND :dob IS NOT NULL
                 AND LOWER(p.firstName) = LOWER(:firstName) AND LOWER(p.lastName) = LOWER(:lastName) AND p.dateOfBirth = :dob)
             OR (:abhaNumber IS NOT NULL AND :abhaNumber <> '' AND p.abhaNumber = :abhaNumber)

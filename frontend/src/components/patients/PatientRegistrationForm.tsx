@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { patientApi } from '../../lib/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { orgApi, patientApi } from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   AlertTriangle,
@@ -29,10 +29,25 @@ const CONSENT_OPTIONS: { type: string; label: string; purpose: string }[] = [
   { type: 'DATA_SHARING_ABDM', label: 'ABHA / ABDM exchange', purpose: 'Optional health record exchange via ABDM' },
 ];
 
+function normalizePhone(v: string): string {
+  return v.trim().replace(/[\s()-]/g, '');
+}
+
 export function PatientRegistrationForm({ config, initialPatient, onSuccess, onOpenExisting, onCancel }: Props) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const isEdit = Boolean(initialPatient?.id);
+
+  const { data: tenantBranches = [] } = useQuery<{ id: number; code: string }[]>({
+    queryKey: ['tenant-branches', user?.tenantId ?? 1],
+    queryFn: () => orgApi.listBranches(user?.tenantId ?? 1),
+    enabled: Boolean(user?.tenantId),
+    retry: false,
+  });
+  const activeBranchCode =
+    tenantBranches.find((b) => Number(b.id) === Number(user?.branchId ?? 1))?.code
+    || tenantBranches[0]?.code
+    || 'MUM';
 
   const allowEstimatedAge = config?.allowEstimatedAge ?? true;
   const defaultAgeUnit = config?.defaultAgeUnit ?? 'YEARS';
@@ -145,7 +160,7 @@ export function PatientRegistrationForm({ config, initialPatient, onSuccess, onO
 
     return {
       branchId: String(user?.branchId ?? 1),
-      branchCode: 'MUM',
+      branchCode: activeBranchCode,
       temporaryEmergency,
       temporaryIdentifier: temporaryEmergency && temporaryIdentifier.trim() ? temporaryIdentifier.trim() : undefined,
       firstName: firstName.trim() || undefined,
@@ -159,10 +174,10 @@ export function PatientRegistrationForm({ config, initialPatient, onSuccess, onO
       bloodGroup: bloodGroup || undefined,
       bloodGroupVerified: bloodGroup ? bloodGroupVerified : false,
       allergyStatus: initialAllergies ? 'KNOWN' : allergyStatus,
-      phone: phoneUnavailable ? undefined : phone.trim() || undefined,
-      phoneUnavailable: phoneUnavailable || !phone.trim(),
+      phone: phoneUnavailable ? undefined : normalizePhone(phone) || undefined,
+      phoneUnavailable: phoneUnavailable || !normalizePhone(phone),
       phoneUnavailableReason: phoneUnavailable ? phoneUnavailableReason.trim() || 'Unavailable at intake' : undefined,
-      alternatePhone: alternatePhone.trim() || undefined,
+      alternatePhone: normalizePhone(alternatePhone) || undefined,
       email: email.trim() || undefined,
       addressLine1: addressLine1.trim() || undefined,
       addressLine2: addressLine2.trim() || undefined,
@@ -178,10 +193,10 @@ export function PatientRegistrationForm({ config, initialPatient, onSuccess, onO
       abhaVerified: abhaNumber.trim() ? abhaVerified : false,
       guardianName: guardianName.trim() || undefined,
       guardianRelation: guardianRelation.trim() || undefined,
-      guardianPhone: guardianPhone.trim() || undefined,
+      guardianPhone: normalizePhone(guardianPhone) || undefined,
       emergencyContactName: emergencyContactName.trim() || undefined,
       emergencyContactRelation: emergencyContactRelation.trim() || undefined,
-      emergencyContactPhone: emergencyContactPhone.trim() || undefined,
+      emergencyContactPhone: normalizePhone(emergencyContactPhone) || undefined,
       insuranceProvider: insuranceProvider.trim() || undefined,
       insurancePolicyNumber: insurancePolicyNumber.trim() || undefined,
       insuranceGroupNumber: insuranceGroupNumber.trim() || undefined,
@@ -225,6 +240,7 @@ export function PatientRegistrationForm({ config, initialPatient, onSuccess, onO
     },
     onSuccess: (saved: PatientRow) => {
       qc.invalidateQueries({ queryKey: ['patients-search'] });
+      qc.invalidateQueries({ queryKey: ['dashboard-patients'] });
       qc.invalidateQueries({ queryKey: ['patient-detail', saved.id] });
       qc.invalidateQueries({ queryKey: ['patient-duplicates'] });
       onSuccess(

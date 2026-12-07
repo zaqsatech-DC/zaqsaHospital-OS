@@ -3,12 +3,15 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { emrApi, patientApi } from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { canAccessRoute } from '../../lib/roles';
 import {
   AlertTriangle,
   ArrowRight,
+  Calendar,
   Camera,
   Download,
   Edit3,
+  FileText,
   FileUp,
   ShieldCheck,
   Trash2,
@@ -146,6 +149,7 @@ export function PatientProfilePanel({ patient, canWrite, config, onClose, onUpda
     setInfo(msg);
     qc.invalidateQueries({ queryKey: ['patient-detail', patient.id] });
     qc.invalidateQueries({ queryKey: ['patients-search'] });
+    qc.invalidateQueries({ queryKey: ['dashboard-patients'] });
     onUpdated(msg);
   };
 
@@ -362,7 +366,25 @@ export function PatientProfilePanel({ patient, canWrite, config, onClose, onUpda
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canAccessRoute(user?.roles, '/appointments') && (
+              <Link
+                to={`/app/appointments?uhid=${encodeURIComponent(patient.uhid)}`}
+                className="btn ghost"
+              >
+                <Calendar size={15} strokeWidth={1.75} />
+                {user?.queueMode ? 'Issue OPD token' : 'Book appointment'}
+              </Link>
+            )}
+            {canAccessRoute(user?.roles, '/emr') && (
+              <Link
+                to={`/emr?uhid=${encodeURIComponent(patient.uhid)}`}
+                className="btn ghost"
+              >
+                <FileText size={15} strokeWidth={1.75} />
+                Open EMR
+              </Link>
+            )}
             {canWrite && (
               <button type="button" className="btn ghost" onClick={() => setEditing(true)}>
                 <Edit3 size={15} strokeWidth={1.75} />
@@ -660,7 +682,7 @@ export function PatientProfilePanel({ patient, canWrite, config, onClose, onUpda
             <section className="card space-y-3">
               <div className="flex items-baseline justify-between gap-3">
                 <h3 className="text-[17px] font-medium m-0">Clinical encounters ({encounters.length})</h3>
-                <Link to="/emr" className="link">
+                <Link to="/app/emr" className="link">
                   Open EMR <ArrowRight size={14} strokeWidth={1.75} />
                 </Link>
               </div>

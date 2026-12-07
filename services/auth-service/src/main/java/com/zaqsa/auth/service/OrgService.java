@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,7 +25,9 @@ public class OrgService {
     private final DepartmentRepository departmentRepository;
     private final RoleRepository roleRepository;
     private final UserRepository userRepository;
+    private final TenantRepository tenantRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JdbcTemplate jdbcTemplate;
 
     // ── Branches ──────────────────────────────────────────────────────────────
 
@@ -53,6 +56,8 @@ public class OrgService {
                 .pincode(req.getPincode())
                 .phone(req.getPhone())
                 .email(req.getEmail())
+                .area(req.getArea())
+                .imageUrl(req.getImageUrl())
                 .bedCapacity(req.getBedCapacity() != null ? req.getBedCapacity().shortValue() : (short) 0)
                 .isActive(req.getIsActive() == null || req.getIsActive())
                 .build();
@@ -71,6 +76,8 @@ public class OrgService {
         if (req.getPincode() != null)    branch.setPincode(req.getPincode());
         if (req.getPhone() != null)      branch.setPhone(req.getPhone());
         if (req.getEmail() != null)      branch.setEmail(req.getEmail());
+        if (req.getArea() != null)       branch.setArea(req.getArea());
+        if (req.getImageUrl() != null)   branch.setImageUrl(req.getImageUrl());
         if (req.getBedCapacity() != null) branch.setBedCapacity(req.getBedCapacity().shortValue());
         if (req.getIsActive() != null)   branch.setIsActive(req.getIsActive());
         return branchRepository.save(branch);
@@ -99,6 +106,9 @@ public class OrgService {
                 .code(req.getCode().toUpperCase())
                 .type(Department.DepartmentType.valueOf(req.getType().toUpperCase()))
                 .headStaffId(req.getHeadStaffId())
+                .summary(req.getSummary())
+                .description(req.getDescription())
+                .iconKey(req.getIconKey())
                 .isActive(req.getIsActive() == null || req.getIsActive())
                 .build();
         Department saved = departmentRepository.save(dept);
@@ -112,6 +122,9 @@ public class OrgService {
         if (req.getName() != null)        dept.setName(req.getName());
         if (req.getType() != null)        dept.setType(Department.DepartmentType.valueOf(req.getType().toUpperCase()));
         if (req.getHeadStaffId() != null) dept.setHeadStaffId(req.getHeadStaffId());
+        if (req.getSummary() != null)     dept.setSummary(req.getSummary());
+        if (req.getDescription() != null) dept.setDescription(req.getDescription());
+        if (req.getIconKey() != null)     dept.setIconKey(req.getIconKey());
         if (req.getIsActive() != null)    dept.setIsActive(req.getIsActive());
         return departmentRepository.save(dept);
     }
@@ -208,5 +221,71 @@ public class OrgService {
         user.setStatus(User.UserStatus.INACTIVE);
         userRepository.save(user);
         log.info("AUDIT: Soft-deleted userId={} tenantId={}", id, tenantId);
+    }
+
+    public List<Map<String, Object>> listStaffProfilesForTenant(Long tenantId) {
+        return jdbcTemplate.query(
+                """
+                SELECT user_id, designation, specialization, qualification,
+                       experience_years, clinical_focus, languages_spoken, photo_url
+                FROM staff_profiles
+                WHERE tenant_id = ? AND is_active = 1
+                """,
+                (rs, rowNum) -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("userId", rs.getLong("user_id"));
+                    m.put("designation", rs.getString("designation"));
+                    m.put("specialization", rs.getString("specialization"));
+                    m.put("qualification", rs.getString("qualification"));
+                    Object exp = rs.getObject("experience_years");
+                    m.put("experienceYears", exp != null ? ((Number) exp).intValue() : null);
+                    m.put("clinicalFocus", rs.getString("clinical_focus"));
+                    m.put("languagesSpoken", rs.getString("languages_spoken"));
+                    m.put("photoUrl", rs.getString("photo_url"));
+                    return m;
+                },
+                tenantId
+        );
+    }
+
+    public SuperAdminDtos.QueueSettingsDto getQueueSettings(Long tenantId) {
+        Tenant tenant = tenantRepository.findByIdAndDeletedAtIsNull(tenantId)
+                .orElseThrow(() -> new NoSuchElementException("Tenant not found: " + tenantId));
+        return SuperAdminDtos.QueueSettingsDto.builder()
+                .tenantId(tenant.getId())
+                .queueMode(Boolean.TRUE.equals(tenant.getQueueMode()))
+                .queueOpeningMinutesBefore(tenant.getQueueOpeningMinutesBefore() != null ? tenant.getQueueOpeningMinutesBefore() : 60)
+                .timezone(tenant.getTimezone() != null ? tenant.getTimezone() : "Asia/Kolkata")
+                .isDemo(Boolean.TRUE.equals(tenant.getIsDemo()))
+                .demoIgnoreSessionHours(Boolean.TRUE.equals(tenant.getDemoIgnoreSessionHours()))
+                .build();
+    }
+
+    @Transactional
+    public SuperAdminDtos.QueueSettingsDto updateQueueSettings(Long tenantId, SuperAdminDtos.QueueSettingsDto req) {
+        Tenant tenant = tenantRepository.findByIdAndDeletedAtIsNull(tenantId)
+                .orElseThrow(() -> new NoSuchElementException("Tenant not found: " + tenantId));
+        if (req.getQueueMode() != null) {
+            tenant.setQueueMode(req.getQueueMode());
+        }
+        if (req.getQueueOpeningMinutesBefore() != null) {
+            if (req.getQueueOpeningMinutesBefore() < 0 || req.getQueueOpeningMinutesBefore() > 720) {
+                throw new IllegalArgumentException("queueOpeningMinutesBefore must be between 0 and 720");
+            }
+            tenant.setQueueOpeningMinutesBefore(req.getQueueOpeningMinutesBefore());
+        }
+        if (req.getTimezone() != null && !req.getTimezone().isBlank()) {
+            java.time.ZoneId.of(req.getTimezone().trim()); // validates IANA zone id
+            tenant.setTimezone(req.getTimezone().trim());
+        }
+        Tenant saved = tenantRepository.save(tenant);
+        log.info("AUDIT: Updated queue settings tenantId={} queueMode={} openingMinBefore={} tz={}",
+                tenantId, saved.getQueueMode(), saved.getQueueOpeningMinutesBefore(), saved.getTimezone());
+        return SuperAdminDtos.QueueSettingsDto.builder()
+                .tenantId(saved.getId())
+                .queueMode(Boolean.TRUE.equals(saved.getQueueMode()))
+                .queueOpeningMinutesBefore(saved.getQueueOpeningMinutesBefore())
+                .timezone(saved.getTimezone())
+                .build();
     }
 }

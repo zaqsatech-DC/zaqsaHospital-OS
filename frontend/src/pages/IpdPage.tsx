@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ipdApi } from '../lib/api';
+import { isUuid, resolvePatientByQuery } from '../lib/ids';
 import { useAuth } from '../contexts/AuthContext';
 import { ServiceOfflineBanner } from '../components/ServiceOfflineBanner';
-import { BedDouble, Plus } from 'lucide-react';
+import { BedDouble, Plus, Search } from 'lucide-react';
 
 interface BedRow {
   id: string;
@@ -51,27 +53,59 @@ const DEFAULT_UUID = '00000000-0000-0000-0000-000000000001';
 
 export default function IpdPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const qc = useQueryClient();
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [patientLookup, setPatientLookup] = useState(() => searchParams.get('uhid') || '');
   const [admitForm, setAdmitForm] = useState({
-    patientId: '',
+    patientId: searchParams.get('patientId') || '',
     bedId: '',
     admissionType: 'ELECTIVE',
     chiefComplaint: '',
   });
+  const [admissionLookupId, setAdmissionLookupId] = useState('');
+  const [dischargeSummary, setDischargeSummary] = useState('');
+
+  useEffect(() => {
+    const pid = searchParams.get('patientId');
+    const uhid = searchParams.get('uhid');
+    if (pid) setAdmitForm((prev) => ({ ...prev, patientId: pid }));
+    if (uhid) setPatientLookup(uhid);
+  }, [searchParams]);
+
+  const resolveAdmitPatient = async () => {
+    if (!patientLookup.trim()) return;
+    try {
+      const p = await resolvePatientByQuery(patientLookup);
+      setAdmitForm((prev) => ({ ...prev, patientId: p.id }));
+      setMsg(`Resolved ${p.firstName} ${p.lastName} (${p.uhid}) → UUID ${p.id}`);
+      setErr('');
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Patient lookup failed');
+    }
+  };
 
   const { data: board, isLoading: loadingBoard, error: boardErr } = useQuery<BedBoardData>({
     queryKey: ['ipd-board'],
     queryFn: () => ipdApi.getBedBoard(),
+    refetchInterval: 15_000,
     retry: false,
   });
 
   const { data: available = [], isLoading: loadingAvail } = useQuery<BedRow[]>({
     queryKey: ['ipd-available'],
     queryFn: () => ipdApi.getAvailableBeds(),
+    refetchInterval: 15_000,
     retry: false,
     enabled: !boardErr,
+  });
+
+  const { data: activeAdmission } = useQuery<{ id: string; admissionNumber?: string; status?: string; patientId?: string; bedNumber?: string }>({
+    queryKey: ['ipd-admission', admissionLookupId],
+    queryFn: () => ipdApi.getAdmission(admissionLookupId.trim()),
+    enabled: isUuid(admissionLookupId) && !boardErr,
+    retry: false,
   });
 
   const admitMut = useMutation({
@@ -85,17 +119,45 @@ export default function IpdPage() {
         chiefComplaint: admitForm.chiefComplaint || undefined,
       });
     },
-    onSuccess: (res: { id?: string }) => {
+    onSuccess: (res: { id?: string; admissionNumber?: string }) => {
       setErr('');
-      setMsg(`Patient admitted (Admission ${res.id ?? 'OK'}).`);
+      setMsg(`Patient admitted (${res.admissionNumber ?? res.id ?? 'OK'}).`);
+      if (res.id) setAdmissionLookupId(res.id);
       setAdmitForm({ patientId: '', bedId: '', admissionType: 'ELECTIVE', chiefComplaint: '' });
       qc.invalidateQueries({ queryKey: ['ipd-board'] });
       qc.invalidateQueries({ queryKey: ['ipd-available'] });
+      qc.invalidateQueries({ queryKey: ['bed-occupancy'] });
+      qc.invalidateQueries({ queryKey: ['rep-occupancy'] });
     },
     onError: (e: unknown) => {
       const ex = e as { response?: { data?: { message?: string; detail?: string; error?: string } } };
       setErr(ex?.response?.data?.message ?? ex?.response?.data?.detail ?? ex?.response?.data?.error ?? 'Admission failed');
       setMsg('');
+    },
+  });
+
+  const dischargeMut = useMutation({
+    mutationFn: (e: React.FormEvent) => {
+      e.preventDefault();
+      return ipdApi.dischargePatient(admissionLookupId.trim(), {
+        dischargeSummary: dischargeSummary.trim(),
+        disposition: 'HOME',
+        dischargedBy: user?.username || 'Doctor',
+      });
+    },
+    onSuccess: () => {
+      setErr('');
+      setMsg(`Admission ${admissionLookupId} discharged and bed released for cleaning.`);
+      setDischargeSummary('');
+      qc.invalidateQueries({ queryKey: ['ipd-admission', admissionLookupId] });
+      qc.invalidateQueries({ queryKey: ['ipd-board'] });
+      qc.invalidateQueries({ queryKey: ['ipd-available'] });
+      qc.invalidateQueries({ queryKey: ['bed-occupancy'] });
+      qc.invalidateQueries({ queryKey: ['rep-occupancy'] });
+    },
+    onError: (e: unknown) => {
+      const ex = e as { response?: { data?: { message?: string; detail?: string; error?: string } } };
+      setErr(ex?.response?.data?.message ?? ex?.response?.data?.detail ?? ex?.response?.data?.error ?? 'Discharge failed');
     },
   });
 
@@ -358,6 +420,21 @@ export default function IpdPage() {
                 </div>
 
                 <div className="field">
+                  <label htmlFor="ipd-patient-lookup">Find patient by UHID / Name (auto-fills UUID)</label>
+                  <div className="flex gap-2">
+                    <input
+                      id="ipd-patient-lookup"
+                      placeholder="e.g. MUM2026000001"
+                      value={patientLookup}
+                      onChange={(e) => setPatientLookup(e.target.value)}
+                    />
+                    <button type="button" className="btn ghost shrink-0" onClick={() => void resolveAdmitPatient()}>
+                      <Search size={14} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="field">
                   <label htmlFor="ipd-patient-uuid">Patient UUID *</label>
                   <input
                     id="ipd-patient-uuid"
@@ -410,6 +487,49 @@ export default function IpdPage() {
                 </button>
               </form>
             </div>
+
+            <section className="card space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[17px] font-medium m-0">Active Admission Lookup &amp; Discharge</h2>
+                <span className="tag">Bed Release</span>
+              </div>
+              <div className="field max-w-md">
+                <label htmlFor="ipd-adm-id">Admission UUID</label>
+                <input
+                  id="ipd-adm-id"
+                  placeholder="Paste Admission UUID..."
+                  value={admissionLookupId}
+                  onChange={(e) => setAdmissionLookupId(e.target.value)}
+                />
+              </div>
+              {activeAdmission && (
+                <form className="panel-mint space-y-3" onSubmit={(e) => dischargeMut.mutate(e)}>
+                  <div className="text-sm flex flex-wrap gap-3">
+                    <b>{activeAdmission.admissionNumber ?? activeAdmission.id}</b>
+                    <span className="chip duty">{activeAdmission.status}</span>
+                    {activeAdmission.bedNumber && <span>Bed {activeAdmission.bedNumber}</span>}
+                  </div>
+                  {activeAdmission.status !== 'DISCHARGED' && (
+                    <>
+                      <div className="field">
+                        <label htmlFor="ipd-disc-sum">Discharge Summary *</label>
+                        <textarea
+                          id="ipd-disc-sum"
+                          rows={2}
+                          placeholder="Clinical course and follow-up plan"
+                          value={dischargeSummary}
+                          onChange={(e) => setDischargeSummary(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <button type="submit" className="btn" disabled={dischargeMut.isPending}>
+                        {dischargeMut.isPending ? 'Discharging…' : 'Discharge Patient & Release Bed'}
+                      </button>
+                    </>
+                  )}
+                </form>
+              )}
+            </section>
           </>
         )}
       </div>

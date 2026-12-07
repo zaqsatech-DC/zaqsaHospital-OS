@@ -50,11 +50,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus,metrics,env
+        include: ${ACTUATOR_EXPOSURE:health}
       base-path: /actuator
   endpoint:
     health:
-      show-details: always
+      show-details: ${ACTUATOR_HEALTH_DETAILS:never}
   metrics:
     export:
       prometheus:
@@ -65,8 +65,10 @@ management:
 
 springdoc:
   api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
     path: /swagger-ui.html
     display-request-duration: true
     tags-sorter: alpha
@@ -83,7 +85,7 @@ zaqsa:
 
 logging:
   level:
-    com.zaqsa.inventory: DEBUG
+    com.zaqsa.inventory: ${LOG_LEVEL:INFO}
     org.springframework.amqp: INFO
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} [tenant=%X{tenantId}] - %msg%n"

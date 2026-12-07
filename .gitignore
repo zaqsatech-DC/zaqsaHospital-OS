@@ -64,9 +64,14 @@ Thumbs.db
 *.bak
 *.swp
 
-# Private Keys & TLS Certificates
+# Private Keys, Credentials & TLS Certificates
 *.key
 *.pem
 *.crt
+*.p12
+*.pfx
+secrets/
+credentials*.json
+infrastructure/seaweedfs/s3.json
 infrastructure/nginx/certs/*
 !infrastructure/nginx/certs/.gitkeep

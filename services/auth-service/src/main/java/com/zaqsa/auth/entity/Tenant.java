@@ -58,6 +58,58 @@ public class Tenant {
     @Builder.Default
     private String timezone = "Asia/Kolkata";
 
+    @Column(name = "queue_mode", nullable = false)
+    @Builder.Default
+    private Boolean queueMode = false;
+
+    @Column(name = "queue_opening_minutes_before", nullable = false)
+    @Builder.Default
+    private Integer queueOpeningMinutesBefore = 60;
+
+    @Column(name = "is_demo", nullable = false)
+    @Builder.Default
+    private Boolean isDemo = false;
+
+    @Column(name = "demo_ignore_session_hours", nullable = false)
+    @Builder.Default
+    private Boolean demoIgnoreSessionHours = false;
+
+    @Column(name = "tagline", length = 255)
+    private String tagline;
+
+    @Column(name = "about_text", columnDefinition = "TEXT")
+    private String aboutText;
+
+    @Column(name = "hero_headline", length = 200)
+    private String heroHeadline;
+
+    @Column(name = "hero_subline", length = 300)
+    private String heroSubline;
+
+    @Column(name = "hero_image_url", length = 500)
+    private String heroImageUrl;
+
+    @Column(name = "campus_image_url", length = 500)
+    private String campusImageUrl;
+
+    @Column(name = "logo_url", length = 500)
+    private String logoUrl;
+
+    @Column(name = "established_year", columnDefinition = "SMALLINT UNSIGNED")
+    private Integer establishedYear;
+
+    @Column(name = "facilities_json", columnDefinition = "JSON")
+    private String facilitiesJson;
+
+    @Column(name = "emergency_phone", length = 30)
+    private String emergencyPhone;
+
+    @Column(name = "booking_phone", length = 30)
+    private String bookingPhone;
+
+    @Column(name = "admission_phone", length = 30)
+    private String admissionPhone;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

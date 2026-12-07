@@ -1,0 +1,109 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: hospital-core
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:zaqsa_hospital}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${SPRING_DATASOURCE_USERNAME:${MYSQL_USER:zaqsa}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${MYSQL_PASSWORD:}}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 4
+      connection-timeout: 30000
+
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:zaqsa}
+    password: ${RABBITMQ_PASSWORD:}
+    connection-timeout: 3000ms
+    listener:
+      simple:
+        auto-startup: ${RABBITMQ_ENABLED:false}
+        missing-queues-fatal: false
+
+app:
+  env: ${NODE_ENV:development}
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  cors-origins: ${CORS_ORIGINS:}
+  public-default-tenant-id: ${PUBLIC_DEFAULT_TENANT_ID:1}
+  public-default-tenant-slug: ${PUBLIC_DEFAULT_TENANT_SLUG:}
+
+jwt:
+  secret: ${JWT_SECRET:local-dev-only-insecure-jwt-secret-change-in-production}
+  access-token-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
+  refresh-token-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+  issuer: zaqsa-auth-service
+
+mfa:
+  issuer: ZAQSA-Hospital-OS
+
+minio:
+  endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+  access-key: ${MINIO_ACCESS_KEY:${MINIO_USER:zaqsa}}
+  secret-key: ${MINIO_SECRET_KEY:${MINIO_PASSWORD:}}
+  bucket-name: ${MINIO_BUCKET:zaqsa-hospital-docs}
+  emr-bucket: ${MINIO_EMR_BUCKET:zaqsa-emr-docs}
+  patient-bucket: ${MINIO_PATIENT_BUCKET:zaqsa-patient-docs}
+  radiology-bucket: ${MINIO_RADIOLOGY_BUCKET:zaqsa-radiology}
+  region: ${MINIO_REGION:us-east-1}
+
+hospital:
+  rabbitmq:
+    enabled: ${RABBITMQ_ENABLED:false}
+    auto-declare: ${RABBITMQ_AUTO_DECLARE:false}
+  external:
+    ai-service-url: ${AI_SERVICE_URL:http://ai-service:8093}
+    report-service-url: ${REPORT_SERVICE_URL:http://report-service:8094}
+    notification-service-url: ${NOTIFICATION_SERVICE_URL:http://notification-service:8092}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: ${ACTUATOR_EXPOSURE:health}
+  endpoint:
+    health:
+      show-details: ${ACTUATOR_HEALTH_DETAILS:never}
+  health:
+    rabbit:
+      enabled: ${RABBITMQ_ENABLED:false}
+    redis:
+      enabled: ${REDIS_HEALTH_ENABLED:false}
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+    path: /swagger-ui.html
+
+logging:
+  level:
+    com.zaqsa.hospital: ${LOG_LEVEL:INFO}
+    org.springframework.security: WARN

@@ -170,6 +170,7 @@ public class RadiologyReportService {
 
     @Transactional(readOnly = true)
     public RadiologyReportDto getCurrentReport(Long orderId) {
+        orderService.findOrderOrThrow(orderId);
         RadiologyReport report = reportRepository.findByOrderIdAndIsCurrentTrue(orderId)
             .orElseThrow(() -> new ResourceNotFoundException(
                 "No current radiology report found for order: " + orderId));

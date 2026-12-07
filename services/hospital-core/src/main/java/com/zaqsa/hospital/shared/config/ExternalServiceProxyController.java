@@ -1,0 +1,142 @@
+package com.zaqsa.hospital.shared.config;
+
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+import java.net.URI;
+import java.util.List;
+
+/**
+ * Forwards authenticated requests for non-Java companion services (ai-service,
+ * report-service, notification-service) after JwtAuthenticationFilter validates
+ * JWT, RBAC, and subscription entitlements.
+ */
+@Slf4j
+@RestController
+public class ExternalServiceProxyController {
+
+    private static final List<String> FORWARDED_HEADERS = List.of(
+            "X-User-Id",
+            "X-Tenant-Id",
+            "X-User-Roles",
+            "X-Branch-Id",
+            "X-Tenant-Timezone",
+            HttpHeaders.AUTHORIZATION,
+            HttpHeaders.ACCEPT
+    );
+
+    private final RestClient restClient;
+    private final String aiServiceUrl;
+    private final String reportServiceUrl;
+    private final String notificationServiceUrl;
+
+    public ExternalServiceProxyController(
+            @Value("${hospital.external.ai-service-url:http://ai-service:8093}") String aiServiceUrl,
+            @Value("${hospital.external.report-service-url:http://report-service:8094}") String reportServiceUrl,
+            @Value("${hospital.external.notification-service-url:http://notification-service:8092}") String notificationServiceUrl) {
+        this.restClient = RestClient.create();
+        this.aiServiceUrl = trimTrailingSlash(aiServiceUrl);
+        this.reportServiceUrl = trimTrailingSlash(reportServiceUrl);
+        this.notificationServiceUrl = trimTrailingSlash(notificationServiceUrl);
+    }
+
+    @RequestMapping({"/ai", "/ai/**"})
+    public ResponseEntity<byte[]> proxyAi(HttpServletRequest request, @RequestBody(required = false) byte[] body) {
+        return forward(aiServiceUrl, stripApiPrefix(request.getRequestURI()), request, body, "ai-service");
+    }
+
+    @RequestMapping({"/reports", "/reports/**"})
+    public ResponseEntity<byte[]> proxyReports(HttpServletRequest request, @RequestBody(required = false) byte[] body) {
+        return forward(reportServiceUrl, stripApiPrefix(request.getRequestURI()), request, body, "report-service");
+    }
+
+    @RequestMapping({"/notifications", "/notifications/**"})
+    public ResponseEntity<byte[]> proxyNotifications(HttpServletRequest request, @RequestBody(required = false) byte[] body) {
+        String path = stripApiPrefix(request.getRequestURI());
+        if (path.startsWith("/notifications")) {
+            path = path.substring("/notifications".length());
+            if (path.isEmpty()) {
+                path = "/";
+            }
+        }
+        return forward(notificationServiceUrl, path, request, body, "notification-service");
+    }
+
+    private ResponseEntity<byte[]> forward(
+            String baseUrl,
+            String targetPath,
+            HttpServletRequest request,
+            byte[] body,
+            String serviceName) {
+
+        String query = request.getQueryString();
+        String targetUrl = baseUrl + targetPath + (query != null && !query.isBlank() ? "?" + query : "");
+        HttpMethod method = HttpMethod.valueOf(request.getMethod().toUpperCase());
+
+        try {
+            RestClient.RequestBodySpec spec = restClient
+                    .method(method)
+                    .uri(URI.create(targetUrl))
+                    .headers(headers -> {
+                        for (String name : FORWARDED_HEADERS) {
+                            String value = request.getHeader(name);
+                            if (value != null && !value.isBlank()) {
+                                headers.set(name, value);
+                            }
+                        }
+                        if (request.getContentType() != null) {
+                            headers.set(HttpHeaders.CONTENT_TYPE, request.getContentType());
+                        }
+                    });
+
+            if (body != null && body.length > 0 && method != HttpMethod.GET && method != HttpMethod.HEAD) {
+                spec.body(body);
+            }
+
+            ResponseEntity<byte[]> upstream = spec.exchange((req, res) -> {
+                HttpHeaders responseHeaders = new HttpHeaders();
+                MediaType contentType = res.getHeaders().getContentType();
+                if (contentType != null) {
+                    responseHeaders.setContentType(contentType);
+                }
+                String contentDisposition = res.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION);
+                if (contentDisposition != null) {
+                    responseHeaders.set(HttpHeaders.CONTENT_DISPOSITION, contentDisposition);
+                }
+                byte[] bytes = res.getBody().readAllBytes();
+                return ResponseEntity.status(res.getStatusCode()).headers(responseHeaders).body(bytes);
+            });
+            return upstream != null
+                    ? upstream
+                    : ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
+        } catch (RestClientException ex) {
+            log.warn("Upstream {} unavailable at {}: {}", serviceName, targetUrl, ex.getMessage());
+            String errorJson = "{\"error\":\"" + serviceName + " is unavailable\"}";
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(errorJson.getBytes());
+        }
+    }
+
+    private String stripApiPrefix(String uri) {
+        if (uri == null || uri.isBlank()) {
+            return "/";
+        }
+        return uri.startsWith("/api/") ? uri.substring(4) : uri;
+    }
+
+    private String trimTrailingSlash(String url) {
+        return url != null && url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+}

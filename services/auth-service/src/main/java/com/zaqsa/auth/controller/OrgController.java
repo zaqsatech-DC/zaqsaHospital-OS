@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Organisation management — branches, departments, roles.
@@ -113,5 +114,38 @@ public class OrgController {
             @RequestParam Long tenantId,
             @RequestBody RoleRequest req) {
         return ResponseEntity.ok(orgService.updateRole(id, tenantId, req));
+    }
+
+    @GetMapping("/staff-profiles")
+    @Operation(summary = "List public-safe staff/doctor profile attributes for a tenant")
+    public ResponseEntity<List<Map<String, Object>>> listStaffProfiles(@RequestParam Long tenantId) {
+        return ResponseEntity.ok(orgService.listStaffProfilesForTenant(tenantId));
+    }
+
+    // ── Queue Mode & OPD Settings ─────────────────────────────────────────────
+
+    @GetMapping("/queue-settings")
+    @Operation(summary = "Get tenant queue_mode and opening-window settings")
+    public ResponseEntity<SuperAdminDtos.QueueSettingsDto> getQueueSettings(
+            @RequestParam(required = false) Long tenantId,
+            @RequestHeader(value = "X-Tenant-Id", required = false) Long headerTenantId) {
+        Long resolvedTenantId = tenantId != null ? tenantId : headerTenantId;
+        if (resolvedTenantId == null) {
+            throw new IllegalArgumentException("tenantId is required");
+        }
+        return ResponseEntity.ok(orgService.getQueueSettings(resolvedTenantId));
+    }
+
+    @PutMapping("/queue-settings")
+    @Operation(summary = "Update tenant queue_mode and opening-window settings")
+    public ResponseEntity<SuperAdminDtos.QueueSettingsDto> updateQueueSettings(
+            @RequestParam(required = false) Long tenantId,
+            @RequestHeader(value = "X-Tenant-Id", required = false) Long headerTenantId,
+            @RequestBody SuperAdminDtos.QueueSettingsDto req) {
+        Long resolvedTenantId = tenantId != null ? tenantId : headerTenantId;
+        if (resolvedTenantId == null) {
+            throw new IllegalArgumentException("tenantId is required");
+        }
+        return ResponseEntity.ok(orgService.updateQueueSettings(resolvedTenantId, req));
     }
 }

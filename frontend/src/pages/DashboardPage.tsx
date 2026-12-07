@@ -1,8 +1,9 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { appointmentApi, patientApi, reportApi } from '../lib/api';
+import { appointmentApi, patientApi, queueApi, reportApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { canAccessRoute, canViewReports, canViewRevenue, isDoctorRole, isFeatureEnabled, isReceptionistOnly, isSuperAdminRole } from '../lib/roles';
+import type { DoctorTodayQueueResponse, QueueTokenItem, TodayQueueSummary } from '../components/queue/types';
 import { ArrowRight } from 'lucide-react';
 
 interface WardData {
@@ -77,20 +78,39 @@ export default function DashboardPage() {
     queryKey: ['dashboard-patients'],
     queryFn: () => patientApi.search('', 0),
     enabled: allowPatients,
+    refetchInterval: 15_000,
     retry: false,
   });
 
   const { data: doctorVisits = [], isLoading: loadingDoctorVisits } = useQuery<DoctorAppt[]>({
     queryKey: ['dashboard-doctor-visits', user?.id, today],
     queryFn: () => appointmentApi.getDoctorAppointments(Number(user!.id), today),
-    enabled: doctor && Boolean(user?.id),
+    enabled: !user?.queueMode && doctor && Boolean(user?.id),
+    refetchInterval: 15_000,
     retry: false,
   });
 
   const { data: opdQueue = [], isLoading: loadingQueue } = useQuery<DoctorAppt[]>({
     queryKey: ['dashboard-opd-queue', today],
     queryFn: () => appointmentApi.getDepartmentQueue(1, today),
-    enabled: receptionist,
+    enabled: !user?.queueMode && receptionist,
+    refetchInterval: 15_000,
+    retry: false,
+  });
+
+  const { data: doctorQueueToday, isLoading: loadingDocQueue } = useQuery<DoctorTodayQueueResponse>({
+    queryKey: ['dashboard-queue-doctor', user?.id],
+    queryFn: () => queueApi.getDoctorToday(Number(user!.id)),
+    enabled: Boolean(user?.queueMode && doctor && user?.id),
+    refetchInterval: 5_000,
+    retry: false,
+  });
+
+  const { data: queueSummary, isLoading: loadingQueueSummary } = useQuery<TodayQueueSummary>({
+    queryKey: ['queue-today-summary'],
+    queryFn: () => queueApi.getTodaySummary(),
+    enabled: Boolean(user?.queueMode && !doctor && canAccessRoute(roles, '/appointments')),
+    refetchInterval: 5_000,
     retry: false,
   });
 
@@ -107,8 +127,21 @@ export default function DashboardPage() {
     recentPatients.map((p) => [p.uhid, `${p.firstName} ${p.lastName}`.trim()]),
   );
 
+  const queueMode = Boolean(user?.queueMode);
+  const docSessions = doctorQueueToday?.sessions ?? [];
+  const docWaitingTokens: QueueTokenItem[] = docSessions.flatMap((s) => s.waiting);
+  const docInChamberTokens: QueueTokenItem[] = docSessions
+    .map((s) => s.nowInChamber)
+    .filter((t): t is QueueTokenItem => Boolean(t));
+  const docQueueCounts = {
+    waiting: docWaitingTokens.length,
+    inConsultation: docInChamberTokens.length,
+    completed: docSessions.reduce((sum, s) => sum + (s.completedCount || 0), 0),
+    total: docWaitingTokens.length + docInChamberTokens.length + docSessions.reduce((sum, s) => sum + (s.completedCount || 0), 0),
+  };
+
   const activeApptList = doctor ? doctorVisits : opdQueue;
-  const loadingApptList = doctor ? loadingDoctorVisits : loadingQueue;
+  const loadingApptList = queueMode ? (doctor ? loadingDocQueue : loadingQueueSummary) : (doctor ? loadingDoctorVisits : loadingQueue);
   const completedAppts = activeApptList.filter((a) => a.status === 'COMPLETED').length;
   const firstUpcomingIdx = activeApptList.findIndex(
     (a) => a.status !== 'COMPLETED' && a.status !== 'CANCELLED',
@@ -124,7 +157,7 @@ export default function DashboardPage() {
       <section className="hero">
         <div className="hero-inner">
           <div className="crumb">
-            <Link to="/dashboard">Home</Link> / Dashboard
+            <Link to="/app/dashboard">Home</Link> / Dashboard
           </div>
           <div className="eyebrow">
             {doctor ? `Today · ${today}` : receptionist ? `Front Desk · ${today}` : `Hospital Overview · ${today}`}
@@ -132,7 +165,7 @@ export default function DashboardPage() {
           <h1>{doctor ? 'Today’s clinic' : receptionist ? 'Front desk' : 'Hospital overview'}</h1>
           <p>
             {doctor
-              ? 'Appointments, patients and ward status in one place.'
+              ? (queueMode ? 'OPD queue, patients and ward status in one place.' : 'Appointments, patients and ward status in one place.')
               : receptionist
               ? 'Manage patient registrations, OPD queues and daily check-ins.'
               : `Live occupancy, revenue and clinic activity for ${user?.fullName ?? user?.username}.`}
@@ -147,15 +180,29 @@ export default function DashboardPage() {
         <div className="harbor-grid-4">
           {doctor ? (
             <>
-              <div className="card stat">
-                <span className="tag">Appointments</span>
-                {loadingDoctorVisits ? (
-                  <div className="skeleton-mint h-8 w-16 mt-2" />
-                ) : (
-                  <b>{doctorVisits.length}</b>
-                )}
-                <span>Booked for today ({completedAppts} completed)</span>
-              </div>
+              {queueMode ? (
+                <div className="card stat">
+                  <span className="tag">Tokens today</span>
+                  {loadingDocQueue ? (
+                    <div className="skeleton-mint h-8 w-16 mt-2" />
+                  ) : (
+                    <b>{docQueueCounts.waiting + docQueueCounts.inConsultation + docQueueCounts.completed}</b>
+                  )}
+                  <span>
+                    {docQueueCounts.waiting} waiting · {docQueueCounts.inConsultation} in chamber · {docQueueCounts.completed} completed
+                  </span>
+                </div>
+              ) : (
+                <div className="card stat">
+                  <span className="tag">Appointments</span>
+                  {loadingDoctorVisits ? (
+                    <div className="skeleton-mint h-8 w-16 mt-2" />
+                  ) : (
+                    <b>{doctorVisits.length}</b>
+                  )}
+                  <span>Booked for today ({completedAppts} completed)</span>
+                </div>
+              )}
               <div className="card stat">
                 <span className="tag">Patients</span>
                 {loadingPatients ? (
@@ -191,21 +238,43 @@ export default function DashboardPage() {
                 {loadingPatients ? <div className="skeleton-mint h-8 w-16 mt-2" /> : <b>{totalPatients}</b>}
                 <span>Registered patients</span>
               </div>
-              <div className="card stat">
-                <span className="tag">OPD Queue</span>
-                {loadingQueue ? <div className="skeleton-mint h-8 w-16 mt-2" /> : <b>{opdQueue.length}</b>}
-                <span>Today’s OPD queue</span>
-              </div>
-              <div className="card stat">
-                <span className="tag">Completed</span>
-                {loadingQueue ? <div className="skeleton-mint h-8 w-16 mt-2" /> : <b>{completedAppts}</b>}
-                <span>Completed today</span>
-              </div>
-              <div className="card stat">
-                <span className="tag">Front Desk</span>
-                <b>Open</b>
-                <span>Queue status</span>
-              </div>
+              {queueMode ? (
+                <>
+                  <div className="card stat">
+                    <span className="tag">Tokens today</span>
+                    {loadingQueueSummary ? <div className="skeleton-mint h-8 w-16 mt-2" /> : <b>{queueSummary?.waiting ?? 0}</b>}
+                    <span>Waiting across all queues</span>
+                  </div>
+                  <div className="card stat">
+                    <span className="tag">In chamber</span>
+                    {loadingQueueSummary ? <div className="skeleton-mint h-8 w-16 mt-2" /> : <b>{queueSummary?.inConsultation ?? 0}</b>}
+                    <span>Currently consulting</span>
+                  </div>
+                  <div className="card stat">
+                    <span className="tag">Completed</span>
+                    {loadingQueueSummary ? <div className="skeleton-mint h-8 w-16 mt-2" /> : <b>{queueSummary?.completed ?? 0}</b>}
+                    <span>Completed today</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="card stat">
+                    <span className="tag">OPD Queue</span>
+                    {loadingQueue ? <div className="skeleton-mint h-8 w-16 mt-2" /> : <b>{opdQueue.length}</b>}
+                    <span>Today’s OPD queue</span>
+                  </div>
+                  <div className="card stat">
+                    <span className="tag">Completed</span>
+                    {loadingQueue ? <div className="skeleton-mint h-8 w-16 mt-2" /> : <b>{completedAppts}</b>}
+                    <span>Completed today</span>
+                  </div>
+                  <div className="card stat">
+                    <span className="tag">Front Desk</span>
+                    <b>Open</b>
+                    <span>Queue status</span>
+                  </div>
+                </>
+              )}
             </>
           ) : (
             <>
@@ -225,39 +294,122 @@ export default function DashboardPage() {
                 <span>Available immediately</span>
               </div>
               <div className="card stat">
-                <span className="tag">{allowRevenue ? 'Collected (30d)' : 'Occupancy'}</span>
-                <b>{allowRevenue ? `₹${collectedTotal.toLocaleString('en-IN')}` : `${pct}%`}</b>
-                <span>{allowRevenue ? 'Payments recorded' : 'Current bed occupancy'}</span>
+                <span className="tag">{queueMode ? 'Tokens today' : allowRevenue ? 'Collected (30d)' : 'Occupancy'}</span>
+                {queueMode ? (
+                  <>
+                    {loadingQueueSummary ? (
+                      <div className="skeleton-mint h-8 w-16 mt-2" />
+                    ) : (
+                      <b>{queueSummary?.total ?? 0}</b>
+                    )}
+                    <span>
+                      {queueSummary?.waiting ?? 0} waiting · {queueSummary?.inConsultation ?? 0} in chamber · {queueSummary?.completed ?? 0} completed
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <b>{allowRevenue ? `₹${collectedTotal.toLocaleString('en-IN')}` : `${pct}%`}</b>
+                    <span>{allowRevenue ? 'Payments recorded' : 'Current bed occupancy'}</span>
+                  </>
+                )}
               </div>
             </>
           )}
         </div>
 
-        {/* Main 2:1 Split — Today's Appointments / Ward Table + Dark Quick Actions */}
+        {/* Main 2:1 Split — Today's Appointments / Tokens / Ward Table + Dark Quick Actions */}
         <div className="harbor-split items-start mt-6">
           <div>
             <div className="flex items-baseline justify-between gap-4 mb-3">
               <h2 className="sec-title" style={{ margin: 0 }}>
-                {doctor || receptionist ? 'Today’s appointments' : 'Ward bed occupancy'}
+                {doctor || receptionist
+                  ? queueMode
+                    ? 'Today’s OPD tokens'
+                    : 'Today’s appointments'
+                  : 'Ward bed occupancy'}
               </h2>
-              <Link to={doctor || receptionist ? '/appointments' : '/reports'} className="link">
-                {doctor || receptionist ? 'Full schedule' : 'Full reports'} <ArrowRight size={14} strokeWidth={1.75} />
+              <Link to={doctor || receptionist ? '/app/appointments' : '/app/reports'} className="link">
+                {doctor || receptionist ? (queueMode ? 'Open queue' : 'Full schedule') : 'Full reports'} <ArrowRight size={14} strokeWidth={1.75} />
               </Link>
             </div>
 
             {doctor || receptionist ? (
               loadingApptList ? (
-                <div className="space-y-2" aria-label="Loading appointments">
+                <div className="space-y-2" aria-label="Loading schedule">
                   {[0, 1, 2].map((i) => (
                     <div key={i} className="skeleton-mint h-[44px]" />
                   ))}
                 </div>
+              ) : queueMode ? (
+                doctor ? (
+                  [...docInChamberTokens, ...docWaitingTokens].length === 0 ? (
+                    <div className="empty-mint space-y-3">
+                      <p className="text-sm m-0" style={{ color: 'var(--muted)' }}>
+                        No patients currently waiting across your OPD sessions today ({today}).
+                      </p>
+                      <Link to="/app/appointments" className="btn">
+                        Open Doctor Queue Console
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="t-wrap">
+                      <table className="t">
+                        <thead>
+                          <tr>
+                            <th>Token</th>
+                            <th>Session</th>
+                            <th>Patient</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[...docInChamberTokens, ...docWaitingTokens].slice(0, 6).map((t) => (
+                            <tr
+                              key={t.id}
+                              onClick={() => navigate(canEmr ? `/app/emr?uhid=${encodeURIComponent(t.patientUhid)}` : `/app/appointments?uhid=${encodeURIComponent(t.patientUhid)}`)}
+                              className="cursor-pointer"
+                            >
+                              <td className="font-mono font-semibold" style={{ color: 'var(--green-700)' }}>{t.formattedToken}</td>
+                              <td className="text-xs" style={{ color: 'var(--muted)' }}>{t.sessionLabel || 'OPD'}</td>
+                              <td className="font-medium">{t.patientName || t.patientUhid}</td>
+                              <td>
+                                <span className={t.status === 'IN_CONSULTATION' ? 'chip ok' : 'chip warn'}>
+                                  {t.status === 'IN_CONSULTATION' ? 'In chamber' : 'Waiting'}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                ) : (
+                  <div className="card space-y-3">
+                    <div className="grid grid-cols-3 gap-3 text-center">
+                      <div className="p-3" style={{ background: 'var(--mint-50)', borderRadius: 'var(--radius)' }}>
+                        <div className="text-2xl font-semibold tabular-nums">{queueSummary?.waiting ?? 0}</div>
+                        <div className="text-xs" style={{ color: 'var(--muted)' }}>Waiting</div>
+                      </div>
+                      <div className="p-3" style={{ background: 'var(--mint-100)', borderRadius: 'var(--radius)' }}>
+                        <div className="text-2xl font-semibold tabular-nums" style={{ color: 'var(--green-700)' }}>{queueSummary?.inConsultation ?? 0}</div>
+                        <div className="text-xs" style={{ color: 'var(--muted)' }}>In chamber</div>
+                      </div>
+                      <div className="p-3" style={{ background: 'var(--mint-50)', borderRadius: 'var(--radius)' }}>
+                        <div className="text-2xl font-semibold tabular-nums">{queueSummary?.completed ?? 0}</div>
+                        <div className="text-xs" style={{ color: 'var(--muted)' }}>Completed</div>
+                      </div>
+                    </div>
+                    <Link to="/app/appointments" className="btn w-full">
+                      Open Reception Token Desk
+                    </Link>
+                  </div>
+                )
               ) : activeApptList.length === 0 ? (
                 <div className="empty-mint space-y-3">
                   <p className="text-sm m-0" style={{ color: 'var(--muted)' }}>
                     No appointments scheduled for today ({today}).
                   </p>
-                  <Link to="/appointments" className="btn">
+                  <Link to="/app/appointments" className="btn">
                     Open schedule
                   </Link>
                 </div>
@@ -286,7 +438,12 @@ export default function DashboardPage() {
                             : 'chip warn';
                         const chipText = isNext ? 'Next' : a.status;
                         return (
-                          <tr key={a.id} onClick={() => navigate('/appointments')} className="cursor-pointer">
+                          <tr
+                            key={a.id}
+                            onClick={() => navigate(canEmr ? `/app/emr?uhid=${encodeURIComponent(a.patientUhid)}` : `/app/appointments?uhid=${encodeURIComponent(a.patientUhid)}`)}
+                            className="cursor-pointer"
+                            title={canEmr ? `Open EMR chart for ${a.patientUhid}` : `Open schedule for ${a.patientUhid}`}
+                          >
                             <td className="tabular-nums">{displayTime}</td>
                             <td className="font-medium">{patientLabel}</td>
                             <td style={{ color: 'var(--muted)' }}>{subLabel}</td>
@@ -312,7 +469,7 @@ export default function DashboardPage() {
                   No ward occupancy records available today.
                 </p>
                 {canAccessRoute(roles, '/ipd') && (
-                  <Link to="/ipd" className="btn">
+                  <Link to="/app/ipd" className="btn">
                     Open IPD
                   </Link>
                 )}
@@ -358,39 +515,39 @@ export default function DashboardPage() {
             <h2 className="sec-title" style={{ marginTop: 0 }}>Quick actions</h2>
             <div className="panel-dark space-y-2.5">
               {canEmr ? (
-                <button type="button" className="btn yellow w-full" onClick={() => navigate('/emr')}>
+                <button type="button" className="btn yellow w-full" onClick={() => navigate('/app/emr')}>
                   Open EMR
                 </button>
               ) : allowPatients ? (
-                <button type="button" className="btn yellow w-full" onClick={() => navigate('/patients')}>
+                <button type="button" className="btn yellow w-full" onClick={() => navigate('/app/patients')}>
                   Register patient
                 </button>
               ) : (
-                <button type="button" className="btn yellow w-full" onClick={() => navigate('/attendance')}>
+                <button type="button" className="btn yellow w-full" onClick={() => navigate('/app/attendance')}>
                   Biometric attendance
                 </button>
               )}
 
               {canEmr && allowPatients && (
-                <button type="button" className="btn dark-ghost w-full" onClick={() => navigate('/patients')}>
+                <button type="button" className="btn dark-ghost w-full" onClick={() => navigate('/app/patients')}>
                   Register patient
                 </button>
               )}
 
               {canAppt && (
-                <button type="button" className="btn dark-ghost w-full" onClick={() => navigate('/appointments')}>
-                  {doctor ? 'My schedule' : 'Book appointment'}
+                <button type="button" className="btn dark-ghost w-full" onClick={() => navigate('/app/appointments')}>
+                  {queueMode ? (doctor ? 'My queue console' : 'Issue OPD token') : (doctor ? 'My schedule' : 'Book appointment')}
                 </button>
               )}
 
               {canEmr && (
-                <button type="button" className="btn dark-ghost w-full" onClick={() => navigate('/attendance')}>
+                <button type="button" className="btn dark-ghost w-full" onClick={() => navigate('/app/attendance')}>
                   Biometric attendance
                 </button>
               )}
 
               {allowReports && (
-                <button type="button" className="btn dark-ghost w-full" onClick={() => navigate('/reports')}>
+                <button type="button" className="btn dark-ghost w-full" onClick={() => navigate('/app/reports')}>
                   Reports &amp; analytics
                 </button>
               )}
@@ -403,7 +560,7 @@ export default function DashboardPage() {
           <div className="mt-8">
             <div className="flex items-baseline justify-between gap-4 mb-3">
               <h2 className="sec-title" style={{ margin: 0 }}>Recently registered patients</h2>
-              <Link to="/patients" className="link">
+              <Link to="/app/patients" className="link">
                 Open registry <ArrowRight size={14} strokeWidth={1.75} />
               </Link>
             </div>
@@ -418,7 +575,7 @@ export default function DashboardPage() {
                 <p className="text-sm m-0" style={{ color: 'var(--muted)' }}>
                   No patients registered yet.
                 </p>
-                <Link to="/patients" className="btn">
+                <Link to="/app/patients" className="btn">
                   Register patient
                 </Link>
               </div>
@@ -436,7 +593,7 @@ export default function DashboardPage() {
                   </thead>
                   <tbody>
                     {recentPatients.slice(0, 5).map((p) => (
-                      <tr key={p.id} onClick={() => navigate('/patients')} className="cursor-pointer">
+                      <tr key={p.id} onClick={() => navigate(`/app/patients?id=${encodeURIComponent(p.id)}`)} className="cursor-pointer">
                         <td className="font-mono text-xs">{p.uhid}</td>
                         <td className="font-medium">{p.firstName} {p.lastName}</td>
                         <td style={{ color: 'var(--muted)' }}>{p.gender}</td>

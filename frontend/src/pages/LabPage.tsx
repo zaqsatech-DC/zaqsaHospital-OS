@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { labApi } from '../lib/api';
+import { resolvePatientByQuery } from '../lib/ids';
 import { useAuth } from '../contexts/AuthContext';
 import { ServiceOfflineBanner } from '../components/ServiceOfflineBanner';
 import { FlaskConical, Search, Plus } from 'lucide-react';
@@ -55,25 +57,105 @@ function getStatusChip(status?: string): string {
 
 export default function LabPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const qc = useQueryClient();
   const [department, setDepartment] = useState('');
   const [barcode, setBarcode] = useState('');
   const [lookupBarcode, setLookupBarcode] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [patientLookup, setPatientLookup] = useState(() => searchParams.get('uhid') || '');
   const [orderForm, setOrderForm] = useState({
     encounterId: '1',
-    patientId: '1',
+    patientId: searchParams.get('patientId') || '1',
     testId: '1',
     priority: 'ROUTINE',
     specimen: 'Blood',
     clinicalInfo: '',
   });
+  const [resultOrderId, setResultOrderId] = useState<number | null>(null);
+  const [resultForm, setResultForm] = useState({ name: 'Hemoglobin', value: '', unit: 'g/dL', normalRange: '12.0 - 17.5' });
+
+  useEffect(() => {
+    const pid = searchParams.get('patientId');
+    const uhid = searchParams.get('uhid');
+    if (pid) setOrderForm((prev) => ({ ...prev, patientId: pid }));
+    if (uhid) setPatientLookup(uhid);
+  }, [searchParams]);
+
+  const lookupPatient = async () => {
+    if (!patientLookup.trim()) return;
+    try {
+      const p = await resolvePatientByQuery(patientLookup);
+      setOrderForm((prev) => ({ ...prev, patientId: String(p.numericId) }));
+      setMsg(`Resolved ${p.firstName} ${p.lastName} (${p.uhid}) → LIMS Patient ID #${p.numericId}`);
+      setErr('');
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Patient lookup failed');
+    }
+  };
 
   const { data: worklist = [], isLoading, error } = useQuery<WorklistItem[]>({
     queryKey: ['lab-worklist', department],
     queryFn: () => labApi.getWorklist(department || undefined),
+    refetchInterval: 15_000,
     retry: false,
+  });
+
+  const collectMut = useMutation({
+    mutationFn: (orderId: number) =>
+      labApi.collectSample(orderId, { specimenType: 'Blood' }),
+    onSuccess: (updated: { id?: number; barcode?: string }) => {
+      setErr('');
+      setMsg(`Sample collected for Order #${updated.id ?? 'OK'} (Barcode: ${updated.barcode ?? 'generated'}).`);
+      if (updated.barcode) {
+        setBarcode(updated.barcode);
+        setLookupBarcode(updated.barcode);
+      }
+      qc.invalidateQueries({ queryKey: ['lab-worklist'] });
+    },
+    onError: (e: unknown) => {
+      const ex = e as { response?: { data?: { message?: string; detail?: string; error?: string } } };
+      setErr(ex?.response?.data?.message ?? ex?.response?.data?.detail ?? ex?.response?.data?.error ?? 'Sample collection failed');
+    },
+  });
+
+  const enterAndReleaseMut = useMutation({
+    mutationFn: async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!resultOrderId) throw new Error('Select a lab order first');
+      const actorId = user?.id ?? 1;
+      const entered: { id: number }[] = await labApi.enterResults(resultOrderId, {
+        enteredBy: actorId,
+        parameters: [
+          {
+            name: resultForm.name.trim(),
+            value: resultForm.value.trim(),
+            unit: resultForm.unit.trim() || undefined,
+            normalRange: resultForm.normalRange.trim() || undefined,
+          },
+        ],
+      });
+      const firstId = entered?.[0]?.id;
+      if (firstId) {
+        await labApi.verifyResult(firstId, { verifiedBy: actorId });
+        await labApi.approveResult(firstId, { approvedBy: actorId });
+        await labApi.releaseResult(firstId, actorId);
+      }
+      return entered;
+    },
+    onSuccess: () => {
+      setErr('');
+      setMsg(`Lab result entered, verified, approved, and released for Order #${resultOrderId}.`);
+      setResultOrderId(null);
+      setResultForm({ ...resultForm, value: '' });
+      qc.invalidateQueries({ queryKey: ['lab-worklist'] });
+      if (lookupBarcode) qc.invalidateQueries({ queryKey: ['lab-barcode', lookupBarcode] });
+    },
+    onError: (e: unknown) => {
+      const ex = e as { response?: { data?: { message?: string; detail?: string; error?: string } } };
+      setErr(ex?.response?.data?.message ?? ex?.response?.data?.detail ?? ex?.response?.data?.error ?? 'Result release failed');
+    },
   });
 
   const { data: scannedOrder, error: scanErr } = useQuery<ScannedLabOrder>({
@@ -350,27 +432,54 @@ export default function LabPage() {
                         <th>Test</th>
                         <th>Section</th>
                         <th>Priority</th>
-                        <th className="text-right">Status</th>
+                        <th>Status</th>
+                        <th className="text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {worklist.map((w, i) => (
-                        <tr key={w.orderId ?? w.id ?? i}>
-                          <td className="font-mono whitespace-nowrap" style={{ color: 'var(--muted)' }}>
-                            #{w.orderId ?? w.id}
-                          </td>
-                          <td className="whitespace-nowrap">{w.testName ?? '—'}</td>
-                          <td className="whitespace-nowrap" style={{ color: 'var(--muted)' }}>
-                            {w.department ?? '—'}
-                          </td>
-                          <td className="whitespace-nowrap">
-                            <span className={getPriorityChip(w.priority)}>{w.priority ?? 'ROUTINE'}</span>
-                          </td>
-                          <td className="text-right whitespace-nowrap">
-                            <span className={getStatusChip(w.status)}>{w.status ?? 'PENDING'}</span>
-                          </td>
-                        </tr>
-                      ))}
+                      {worklist.map((w, i) => {
+                        const oid = w.orderId ?? w.id;
+                        return (
+                          <tr key={oid ?? i}>
+                            <td className="font-mono whitespace-nowrap" style={{ color: 'var(--muted)' }}>
+                              #{oid}
+                            </td>
+                            <td className="min-w-[140px]">{w.testName ?? '—'}</td>
+                            <td style={{ color: 'var(--muted)' }}>
+                              {w.department ?? '—'}
+                            </td>
+                            <td className="whitespace-nowrap">
+                              <span className={getPriorityChip(w.priority)}>{w.priority ?? 'ROUTINE'}</span>
+                            </td>
+                            <td className="whitespace-nowrap">
+                              <span className={getStatusChip(w.status)}>{w.status ?? 'PENDING'}</span>
+                            </td>
+                            <td className="text-right whitespace-nowrap">
+                              {oid && (
+                                <div className="inline-flex gap-1 justify-end">
+                                  {(w.status === 'ORDERED' || w.status === 'PENDING' || !w.status) && (
+                                    <button
+                                      type="button"
+                                      className="btn ghost text-xs px-2"
+                                      onClick={() => collectMut.mutate(oid)}
+                                      disabled={collectMut.isPending}
+                                    >
+                                      Collect
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="btn text-xs px-2"
+                                    onClick={() => setResultOrderId(oid)}
+                                  >
+                                    Result
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -387,6 +496,21 @@ export default function LabPage() {
                   Order lab test
                 </h2>
                 <span className="tag">Order Entry</span>
+              </div>
+
+              <div className="field">
+                <label htmlFor="lab-patient-uhid">Find patient by UHID / Name (auto-fills Patient ID)</label>
+                <div className="flex gap-2">
+                  <input
+                    id="lab-patient-uhid"
+                    placeholder="e.g. MUM2026000001"
+                    value={patientLookup}
+                    onChange={(e) => setPatientLookup(e.target.value)}
+                  />
+                  <button type="button" className="btn ghost shrink-0" onClick={() => void lookupPatient()}>
+                    <Search size={14} strokeWidth={1.75} />
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -471,6 +595,36 @@ export default function LabPage() {
               </button>
             </form>
           </div>
+        )}
+
+        {resultOrderId && !error && (
+          <form className="card space-y-3" onSubmit={(e) => enterAndReleaseMut.mutate(e)}>
+            <div className="flex items-center justify-between">
+              <h2 className="text-[17px] font-medium m-0">Enter &amp; Release Lab Result (Order #{resultOrderId})</h2>
+              <button type="button" className="btn ghost text-xs" onClick={() => setResultOrderId(null)}>Cancel</button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="field">
+                <label htmlFor="res-param">Parameter *</label>
+                <input id="res-param" value={resultForm.name} onChange={(e) => setResultForm({ ...resultForm, name: e.target.value })} required />
+              </div>
+              <div className="field">
+                <label htmlFor="res-val">Value *</label>
+                <input id="res-val" value={resultForm.value} onChange={(e) => setResultForm({ ...resultForm, value: e.target.value })} required />
+              </div>
+              <div className="field">
+                <label htmlFor="res-unit">Unit</label>
+                <input id="res-unit" value={resultForm.unit} onChange={(e) => setResultForm({ ...resultForm, unit: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="res-ref">Reference range</label>
+                <input id="res-ref" value={resultForm.normalRange} onChange={(e) => setResultForm({ ...resultForm, normalRange: e.target.value })} />
+              </div>
+            </div>
+            <button type="submit" className="btn" disabled={enterAndReleaseMut.isPending}>
+              {enterAndReleaseMut.isPending ? 'Releasing…' : 'Enter, Verify, Approve & Release'}
+            </button>
+          </form>
         )}
       </div>
     </>

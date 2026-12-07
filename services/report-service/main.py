@@ -12,6 +12,7 @@ from typing import Optional
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Header
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings
@@ -25,12 +26,15 @@ from reportlab.lib import colors
 from prometheus_fastapi_instrumentator import Instrumentator
 
 class Settings(BaseSettings):
-    mysql_url: str = "mysql+pymysql://zaqsa:ZaqsaPass!@mysql:3306/zaqsa_db"
-    redis_url: str = "redis://:ZaqsaRedis!@redis:6379"
-    minio_endpoint: str = "minio:9000"
-    minio_access_key: str = "zaqsa"
-    minio_secret_key: str = "ZaqsaMinio!"
+    mysql_url: str = ""
+    redis_url: str = ""
+    minio_endpoint: str = ""
+    minio_access_key: str = ""
+    minio_secret_key: str = ""
     minio_bucket: str = "zaqsa-reports"
+    frontend_url: str = ""
+    node_env: str = "production"
+    enable_docs: bool = False
     class Config:
         env_file = ".env"
 
@@ -38,25 +42,53 @@ settings = Settings()
 logger = logging.getLogger("report-service")
 logging.basicConfig(level=logging.INFO)
 
+if not settings.mysql_url:
+    raise RuntimeError("MYSQL_URL environment variable must be configured for report-service.")
+
 engine = create_engine(settings.mysql_url, pool_pre_ping=True, pool_size=5)
-minio_client = Minio(
-    settings.minio_endpoint.replace("http://", "").replace("https://", ""),
-    access_key=settings.minio_access_key,
-    secret_key=settings.minio_secret_key,
-    secure=settings.minio_endpoint.startswith("https://"),
+minio_client = (
+    Minio(
+        settings.minio_endpoint.replace("http://", "").replace("https://", ""),
+        access_key=settings.minio_access_key,
+        secret_key=settings.minio_secret_key,
+        secure=settings.minio_endpoint.startswith("https://"),
+    )
+    if settings.minio_endpoint and settings.minio_access_key
+    else None
 )
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Ensure MinIO bucket exists
-    try:
-        if not minio_client.bucket_exists(settings.minio_bucket):
-            minio_client.make_bucket(settings.minio_bucket)
-    except S3Error as e:
-        logger.warning(f"MinIO bucket init: {e}")
+    if minio_client:
+        try:
+            if not minio_client.bucket_exists(settings.minio_bucket):
+                minio_client.make_bucket(settings.minio_bucket)
+        except S3Error as e:
+            logger.warning(f"MinIO bucket init: {e}")
     yield
 
-app = FastAPI(title="ZAQSA Report Service", version="1.0.0", lifespan=lifespan)
+_docs_enabled = settings.enable_docs and settings.node_env != "production"
+app = FastAPI(
+    title="ZAQSA Report Service",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
+)
+
+_allowed_origins = [o.strip() for o in [settings.frontend_url] if o.strip()]
+if settings.node_env != "production":
+    _allowed_origins.extend(["http://localhost:3001", "http://localhost:5173"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(dict.fromkeys(_allowed_origins)),
+    allow_credentials=True,
+    allow_methods=["GET"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
 Instrumentator().instrument(app).expose(app)
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -111,8 +143,8 @@ async def revenue_summary(
             ROUND(COALESCE(SUM(i.paid_amount), 0), 2)  AS collected,
             ROUND(COALESCE(SUM(i.balance_due), 0), 2)  AS outstanding,
             i.payer_type
-        FROM zaqsa_billing.invoices i
-        LEFT JOIN zaqsa_db.branches b
+        FROM invoices i
+        LEFT JOIN branches b
           ON b.id = CAST(CONV(RIGHT(HEX(i.branch_id), 12), 16, 10) AS UNSIGNED)
         WHERE CAST(CONV(RIGHT(HEX(i.tenant_id), 12), 16, 10) AS UNSIGNED) = :tenant_id
           AND DATE(i.issued_at) BETWEEN :from_date AND :to_date
@@ -150,39 +182,15 @@ async def bed_occupancy(
             SUM(b.status = 'OCCUPIED') AS occupied,
             SUM(b.status = 'AVAILABLE') AS available,
             ROUND(SUM(b.status = 'OCCUPIED') / COUNT(b.id) * 100, 1) AS occupancy_pct
-        FROM zaqsa_ipd.beds b
-        JOIN zaqsa_ipd.wards w ON w.id = b.ward_id
+        FROM beds b
+        JOIN wards w ON w.id = b.ward_id
         WHERE CAST(w.tenant_id AS UNSIGNED) = :tenant_id
           AND (:branch_id IS NULL OR CAST(b.branch_id AS UNSIGNED) = :branch_id)
           AND b.is_active = 1
         GROUP BY w.name, w.ward_type
         ORDER BY occupancy_pct DESC
     """
-    try:
-        df = run_query(ipd_sql, {"tenant_id": int(x_tenant_id), "branch_id": branch_id})
-        if not df.empty:
-            return df.to_dict(orient="records")
-    except Exception as e:
-        logger.warning(f"IPD bed occupancy fallback to zaqsa_db: {e}")
-
-    legacy_sql = """
-        SELECT
-            w.name                     AS ward,
-            w.ward_type,
-            COUNT(b.id)                AS total_beds,
-            SUM(b.status = 'OCCUPIED') AS occupied,
-            SUM(b.status = 'AVAILABLE') AS available,
-            ROUND(SUM(b.status = 'OCCUPIED') / COUNT(b.id) * 100, 1) AS occupancy_pct
-        FROM beds b
-        JOIN wards w ON w.id = b.ward_id
-        JOIN branches br ON br.id = b.branch_id
-        WHERE br.tenant_id = :tenant_id
-          AND (:branch_id IS NULL OR b.branch_id = :branch_id)
-          AND b.is_active = 1
-        GROUP BY w.name, w.ward_type
-        ORDER BY occupancy_pct DESC
-    """
-    df = run_query(legacy_sql, {"tenant_id": int(x_tenant_id), "branch_id": branch_id})
+    df = run_query(ipd_sql, {"tenant_id": int(x_tenant_id), "branch_id": branch_id})
     return df.to_dict(orient="records")
 
 @app.get("/reports/opd-statistics")
@@ -196,18 +204,43 @@ async def opd_statistics(
     effective_to = to_date or (today + timedelta(days=30))
     sql = """
         SELECT
-            DATE(a.appointment_date)         AS visit_date,
-            COALESCE(d.name, CONCAT('Dept #', a.department_id)) AS department,
-            COUNT(*)                         AS total_appointments,
-            SUM(a.status = 'COMPLETED')      AS completed,
-            SUM(a.status = 'NO_SHOW')        AS no_show,
-            SUM(a.status = 'CANCELLED')      AS cancelled
-        FROM zaqsa_appointments.appointments a
-        LEFT JOIN zaqsa_db.departments d ON d.id = a.department_id
-        WHERE CAST(a.tenant_id AS UNSIGNED) = :tenant_id
-          AND a.appointment_date BETWEEN :from_date AND :to_date
-        GROUP BY DATE(a.appointment_date), COALESCE(d.name, CONCAT('Dept #', a.department_id))
-        ORDER BY visit_date DESC
+            visit_date,
+            department,
+            CAST(SUM(total_cnt) AS SIGNED)     AS total_appointments,
+            CAST(SUM(completed_cnt) AS SIGNED) AS completed,
+            CAST(SUM(no_show_cnt) AS SIGNED)   AS no_show,
+            CAST(SUM(cancelled_cnt) AS SIGNED) AS cancelled
+        FROM (
+            SELECT
+                DATE(a.appointment_date) AS visit_date,
+                COALESCE(d.name, IF(a.department_id IS NOT NULL, CONCAT('Dept #', a.department_id), 'General OPD')) AS department,
+                COUNT(*) AS total_cnt,
+                SUM(a.status = 'COMPLETED') AS completed_cnt,
+                SUM(a.status = 'NO_SHOW') AS no_show_cnt,
+                SUM(a.status = 'CANCELLED') AS cancelled_cnt
+            FROM appointments a
+            LEFT JOIN departments d ON d.id = a.department_id
+            WHERE CAST(a.tenant_id AS UNSIGNED) = :tenant_id
+              AND a.appointment_date BETWEEN :from_date AND :to_date
+            GROUP BY DATE(a.appointment_date), COALESCE(d.name, IF(a.department_id IS NOT NULL, CONCAT('Dept #', a.department_id), 'General OPD'))
+
+            UNION ALL
+
+            SELECT
+                DATE(qt.queue_date) AS visit_date,
+                COALESCE(d.name, IF(qt.department_id IS NOT NULL, CONCAT('Dept #', qt.department_id), 'General OPD')) AS department,
+                COUNT(*) AS total_cnt,
+                SUM(qt.status = 'COMPLETED') AS completed_cnt,
+                SUM(qt.status = 'SKIPPED') AS no_show_cnt,
+                SUM(qt.status = 'CANCELLED') AS cancelled_cnt
+            FROM queue_tokens qt
+            LEFT JOIN departments d ON d.id = qt.department_id
+            WHERE CAST(qt.tenant_id AS UNSIGNED) = :tenant_id
+              AND qt.queue_date BETWEEN :from_date AND :to_date
+            GROUP BY DATE(qt.queue_date), COALESCE(d.name, IF(qt.department_id IS NOT NULL, CONCAT('Dept #', qt.department_id), 'General OPD'))
+        ) combined
+        GROUP BY visit_date, department
+        ORDER BY visit_date DESC, department ASC
     """
     df = run_query(sql, {"tenant_id": int(x_tenant_id), "from_date": effective_from, "to_date": effective_to})
     return df.to_dict(orient="records")

@@ -62,27 +62,23 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus,metrics,env
+        include: ${ACTUATOR_EXPOSURE:health}
       base-path: /actuator
   endpoint:
     health:
-      show-details: always
+      show-details: ${ACTUATOR_HEALTH_DETAILS:never}
   metrics:
     export:
       prometheus:
         enabled: true
-  tracing:
-    sampling:
-      probability: 1.0
 
 springdoc:
   api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
     path: /swagger-ui.html
-    display-request-duration: true
-    tags-sorter: alpha
-    operations-sorter: method
 
 minio:
   endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
@@ -102,7 +98,7 @@ zaqsa:
 
 logging:
   level:
-    com.zaqsa.patient: DEBUG
+    com.zaqsa.patient: ${LOG_LEVEL:INFO}
     org.springframework.amqp: INFO
     org.springframework.data.elasticsearch: INFO
   pattern:

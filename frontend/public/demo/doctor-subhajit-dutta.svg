@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" width="600" height="450">
+  <rect width="600" height="450" fill="#f1f0f5"/>
+  <circle cx="300" cy="215" r="155" fill="#ffffff" opacity="0.55"/>
+  
+  <!-- Coat & Shoulders -->
+  <path d="M128 450c12-98 78-146 172-146s160 48 172 146H128z" fill="#ffffff" stroke="#e2d9dd" stroke-width="3"/>
+  <path d="M262 304l38 92 38-92h-76z" fill="#3a4b63"/>
+  <path d="M256 304l44 106 44-106 24 14-46 132h-44L232 318l24-14z" fill="#f7f5f6"/>
+  <!-- Neck -->
+  <rect x="278" y="246" width="44" height="68" rx="20" fill="#c78b68"/>
+  <!-- Head -->
+  <ellipse cx="300" cy="184" rx="58" ry="68" fill="#c78b68"/>
+  
+  <path d="M236 168c0-48 28-80 64-80s64 32 64 80c-12-26-34-36-64-36s-52 10-64 36z" fill="#4e525c"/>
+  <!-- Subtle features -->
+  <circle cx="276" cy="186" r="4.5" fill="#231f20"/>
+  <circle cx="324" cy="186" r="4.5" fill="#231f20"/>
+  <path d="M284 218c10 9 22 9 32 0" stroke="#7d4a3a" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <g stroke="#2a2d34" stroke-width="4" fill="none"><rect x="257" y="176" width="34" height="22" rx="6"/><rect x="309" y="176" width="34" height="22" rx="6"/><line x1="291" y1="186" x2="309" y2="186"/></g>
+  <!-- Stethoscope accent -->
+  <path d="M244 316c-6 44 16 84 56 84s62-40 56-84" stroke="#8c173c" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <circle cx="356" cy="398" r="9" fill="#8c173c"/>
+</svg>

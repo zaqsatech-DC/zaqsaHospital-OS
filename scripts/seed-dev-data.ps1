@@ -2,9 +2,11 @@
 # Safe to run repeatedly after containers boot (and after optional ipd-service first boot).
 param(
     [string]$MysqlContainer = "zaqsa-mysql",
-    [string]$MysqlUser = "zaqsa",
-    [string]$MysqlPassword = "ZaqsaPass!"
+    [string]$MysqlUser = $(if ($env:MYSQL_USER) { $env:MYSQL_USER } else { "zaqsa" }),
+    [string]$MysqlPassword = $env:MYSQL_PASSWORD
 )
+
+if (-not $MysqlPassword) { throw "Set -MysqlPassword or MYSQL_PASSWORD environment variable." }
 
 $ErrorActionPreference = "Stop"
 

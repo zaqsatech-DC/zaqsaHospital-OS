@@ -15,5 +15,8 @@ public class DepartmentRequest {
     @NotBlank
     private String type;
     private Long headStaffId;
+    private String summary;
+    private String description;
+    private String iconKey;
     private Boolean isActive;
 }

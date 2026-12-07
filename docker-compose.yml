@@ -8,7 +8,7 @@ networks:
     driver: bridge
 
 volumes:
-  mysql_data:
+  mysql_hospital_data:
   redis_data:
   rabbitmq_data:
   minio_data:
@@ -22,14 +22,14 @@ services:
     container_name: zaqsa-mysql
     restart: "no"
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-ZaqsaR00t!}
-      MYSQL_DATABASE: zaqsa_db
-      MYSQL_USER: zaqsa
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-zaqsa_hospital}
+      MYSQL_USER: ${MYSQL_USER:-zaqsa}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     ports:
       - "3307:3306"
     volumes:
-      - mysql_data:/var/lib/mysql
+      - mysql_hospital_data:/var/lib/mysql
       - ./database/migrations:/docker-entrypoint-initdb.d
       - ./database/seeds/001_permissions.sql:/docker-entrypoint-initdb.d/002_permissions.sql:ro
       - ./database/seeds/002_demo_tenant.sql:/docker-entrypoint-initdb.d/003_demo_tenant.sql:ro
@@ -52,7 +52,7 @@ services:
     image: redis:7.2-alpine
     container_name: zaqsa-redis
     restart: "no"
-    command: redis-server --requirepass ${REDIS_PASSWORD:-ZaqsaRedis!} --appendonly yes
+    command: redis-server --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env} --appendonly yes
     ports:
       - "6379:6379"
     volumes:
@@ -65,8 +65,8 @@ services:
     container_name: zaqsa-rabbitmq
     restart: "no"
     environment:
-      RABBITMQ_DEFAULT_USER: zaqsa
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-zaqsa}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -105,6 +105,69 @@ services:
     networks:
       - zaqsa-net
 
+  # ─────────────────────────── UNIFIED BACKEND (Java 21 / Spring Boot) ───────
+
+  hospital-core:
+    build:
+      context: ./services/hospital-core
+      dockerfile: Dockerfile
+    container_name: zaqsa-hospital-core
+    restart: "no"
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    environment:
+      PORT: 8080
+      NODE_ENV: ${NODE_ENV:-development}
+      JAVA_OPTS: "${JAVA_OPTS:--XX:+UseSerialGC -XX:MaxRAMPercentage=75.0 -XX:MaxMetaspaceSize=256m -Xss256k -Duser.timezone=Asia/Kolkata}"
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-zaqsa_hospital}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-${MYSQL_USER:-zaqsa}}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-${MYSQL_PASSWORD:-}}
+      JPA_DDL_AUTO: ${JPA_DDL_AUTO:-update}
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRY_MINUTES: ${JWT_EXPIRY_MINUTES:-60}
+      JWT_REFRESH_DAYS: ${JWT_REFRESH_DAYS:-30}
+      PUBLIC_DEFAULT_TENANT_ID: ${PUBLIC_DEFAULT_TENANT_ID:-1}
+      PUBLIC_DEFAULT_TENANT_SLUG: ${PUBLIC_DEFAULT_TENANT_SLUG:-}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3001}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      RABBITMQ_ENABLED: ${RABBITMQ_ENABLED:-false}
+      RABBITMQ_AUTO_DECLARE: ${RABBITMQ_AUTO_DECLARE:-false}
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER:-zaqsa}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_USER:-zaqsa}
+      MINIO_SECRET_KEY: ${MINIO_PASSWORD:-}
+      AI_SERVICE_URL: http://ai-service:8093
+      REPORT_SERVICE_URL: http://report-service:8094
+      NOTIFICATION_SERVICE_URL: http://notification-service:8092
+      SUPERADMIN_BOOTSTRAP_EMAIL: ${SUPERADMIN_BOOTSTRAP_EMAIL:-superadmin@zaqsa.local}
+      SUPERADMIN_BOOTSTRAP_PASSWORD: ${SUPERADMIN_BOOTSTRAP_PASSWORD:-}
+      ACTUATOR_EXPOSURE: ${ACTUATOR_EXPOSURE:-health}
+      ACTUATOR_HEALTH_DETAILS: ${ACTUATOR_HEALTH_DETAILS:-never}
+      ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+    networks:
+      zaqsa-net:
+        aliases:
+          - api-gateway
+
+  # ─────────────────────────── LEGACY MICROSERVICES (Optional) ───────────────
   # ─────────────────────────── API GATEWAY (Node.js / Express) ───────────────
 
   api-gateway:
@@ -112,15 +175,21 @@ services:
       context: ./services/api-gateway
       dockerfile: Dockerfile
     container_name: zaqsa-api-gateway
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "${GATEWAY_PORT:-8080}:8080"
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: 8080
-      JWT_SECRET: ${JWT_SECRET:-super-secret-change-me}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:5173,http://localhost:4173,http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:5173,http://127.0.0.1:4173,http://localhost,https://localhost,capacitor://localhost}
-      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:-ZaqsaRedis!}@redis:6379}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      PUBLIC_DEFAULT_TENANT_ID: ${PUBLIC_DEFAULT_TENANT_ID:-1}
+      PUBLIC_DEFAULT_TENANT_SLUG: ${PUBLIC_DEFAULT_TENANT_SLUG:-}
+      FRONTEND_URL: ${FRONTEND_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
+      METRICS_PUBLIC: ${METRICS_PUBLIC:-false}
+      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379}
       AUTH_SERVICE_URL: http://auth-service:8081
       PATIENT_SERVICE_URL: http://patient-service:8082
       APPOINTMENT_SERVICE_URL: http://appointment-service:8083
@@ -148,23 +217,30 @@ services:
       context: ./services/auth-service
       dockerfile: Dockerfile
     container_name: zaqsa-auth-service
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8081:8081"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-zaqsa_db}?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       SPRING_RABBITMQ_VIRTUAL_HOST: /
       SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-ZaqsaRedis!}
-      JWT_SECRET: ${JWT_SECRET:-super-secret-change-me}
-      JWT_EXPIRY_MINUTES: 60
-      JWT_REFRESH_DAYS: 30
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRY_MINUTES: ${JWT_EXPIRY_MINUTES:-60}
+      JWT_REFRESH_DAYS: ${JWT_REFRESH_DAYS:-30}
+      SUPERADMIN_BOOTSTRAP_EMAIL: ${SUPERADMIN_BOOTSTRAP_EMAIL:-superadmin@zaqsa.local}
+      SUPERADMIN_BOOTSTRAP_PASSWORD: ${SUPERADMIN_BOOTSTRAP_PASSWORD:-}
+      ACTUATOR_EXPOSURE: ${ACTUATOR_EXPOSURE:-health}
+      ACTUATOR_HEALTH_DETAILS: ${ACTUATOR_HEALTH_DETAILS:-never}
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
     depends_on:
       mysql:
         condition: service_healthy
@@ -178,24 +254,25 @@ services:
       context: ./services/patient-service
       dockerfile: Dockerfile
     container_name: zaqsa-patient-service
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8082:8082"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms24m -Xmx96m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_patients?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       SPRING_RABBITMQ_VIRTUAL_HOST: /
       MANAGEMENT_HEALTH_ELASTICSEARCH_ENABLED: "false"
       ELASTICSEARCH_HOST: elasticsearch
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_USER:-zaqsa}
-      MINIO_SECRET_KEY: ${MINIO_PASSWORD:-ZaqsaMinio!}
+      MINIO_SECRET_KEY: ${MINIO_PASSWORD:?Set MINIO_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -213,17 +290,18 @@ services:
       context: ./services/appointment-service
       dockerfile: Dockerfile
     container_name: zaqsa-appointment-service
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8083:8083"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms24m -Xmx96m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_appointments?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -237,20 +315,21 @@ services:
       context: ./services/emr-service
       dockerfile: Dockerfile
     container_name: zaqsa-emr-service
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8084:8084"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms24m -Xmx96m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_emr?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_USER:-zaqsa}
-      MINIO_SECRET_KEY: ${MINIO_PASSWORD:-ZaqsaMinio!}
+      MINIO_SECRET_KEY: ${MINIO_PASSWORD:?Set MINIO_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -266,18 +345,18 @@ services:
       context: ./services/ipd-service
       dockerfile: Dockerfile
     container_name: zaqsa-ipd-service
-    profiles: ["clinical-extended", "full"]
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8085:8085"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_ipd?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -291,19 +370,19 @@ services:
       context: ./services/billing-service
       dockerfile: Dockerfile
     container_name: zaqsa-billing-service
-    profiles: ["finance", "full"]
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8086:8086"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_billing?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -317,18 +396,18 @@ services:
       context: ./services/pharmacy-service
       dockerfile: Dockerfile
     container_name: zaqsa-pharmacy-service
-    profiles: ["clinical-extended", "full"]
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8087:8087"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       SPRING_RABBITMQ_VIRTUAL_HOST: /
     depends_on:
       mysql:
@@ -343,18 +422,18 @@ services:
       context: ./services/lab-service
       dockerfile: Dockerfile
     container_name: zaqsa-lab-service
-    profiles: ["clinical-extended", "full"]
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8088:8088"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       SPRING_RABBITMQ_VIRTUAL_HOST: /
     depends_on:
       mysql:
@@ -369,26 +448,26 @@ services:
       context: ./services/radiology-service
       dockerfile: Dockerfile
     container_name: zaqsa-radiology-service
-    profiles: ["clinical-extended", "full"]
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8089:8089"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       SPRING_RABBITMQ_VIRTUAL_HOST: /
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_USER:-zaqsa}
-      MINIO_SECRET_KEY: ${MINIO_PASSWORD:-ZaqsaMinio!}
+      MINIO_SECRET_KEY: ${MINIO_PASSWORD:?Set MINIO_PASSWORD in .env}
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USER: zaqsa
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      RABBITMQ_USER: ${RABBITMQ_USER:-zaqsa}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -404,25 +483,25 @@ services:
       context: ./services/inventory-service
       dockerfile: Dockerfile
     container_name: zaqsa-inventory-service
-    profiles: ["erp", "full"]
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8190:8090"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       RABBITMQ_VHOST: /
       SPRING_RABBITMQ_VIRTUAL_HOST: /
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USER: zaqsa
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
-      RABBITMQ_PASS: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      RABBITMQ_USER: ${RABBITMQ_USER:-zaqsa}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -436,22 +515,22 @@ services:
       context: ./services/hr-service
       dockerfile: Dockerfile
     container_name: zaqsa-hr-service
-    profiles: ["erp", "full"]
+    profiles: ["legacy"]
     restart: "no"
     ports:
       - "8091:8091"
     environment:
       JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -Xss256k -Duser.timezone=Asia/Kolkata"
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zaqsa_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: zaqsa
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-ZaqsaPass!}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-zaqsa}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USER: zaqsa
-      RABBITMQ_PASS: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      RABBITMQ_USER: ${RABBITMQ_USER:-zaqsa}
+      RABBITMQ_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: zaqsa
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ZaqsaRabbit!}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-zaqsa}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -472,8 +551,8 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: 8092
-      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://${RABBITMQ_USER:-zaqsa}:${RABBITMQ_PASSWORD:-ZaqsaRabbit!}@rabbitmq:5672}
-      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:-ZaqsaRedis!}@redis:6379}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://${RABBITMQ_USER:-zaqsa}:${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}@rabbitmq:5672}
+      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379}
       SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER}
@@ -502,9 +581,13 @@ services:
     environment:
       TZ: Asia/Kolkata
       PORT: 8093
-      MYSQL_URL: ${MYSQL_URL:-mysql+pymysql://zaqsa:${MYSQL_PASSWORD:-ZaqsaPass!}@mysql:3306/zaqsa_db}
-      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:-ZaqsaRedis!}@redis:6379}
-      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://${RABBITMQ_USER:-zaqsa}:${RABBITMQ_PASSWORD:-ZaqsaRabbit!}@rabbitmq:5672}
+      NODE_ENV: ${NODE_ENV:-production}
+      ENABLE_DOCS: ${ENABLE_DOCS:-false}
+      FRONTEND_URL: ${FRONTEND_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      MYSQL_URL: ${MYSQL_URL:-mysql+pymysql://${MYSQL_USER:-zaqsa}:${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}@mysql:3306/${MYSQL_DATABASE:-zaqsa_hospital}}
+      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://${RABBITMQ_USER:-zaqsa}:${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}@rabbitmq:5672}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
     depends_on:
@@ -526,11 +609,15 @@ services:
     environment:
       TZ: Asia/Kolkata
       PORT: 8094
-      MYSQL_URL: ${MYSQL_URL:-mysql+pymysql://zaqsa:${MYSQL_PASSWORD:-ZaqsaPass!}@mysql:3306/zaqsa_db}
-      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:-ZaqsaRedis!}@redis:6379}
+      NODE_ENV: ${NODE_ENV:-production}
+      ENABLE_DOCS: ${ENABLE_DOCS:-false}
+      FRONTEND_URL: ${FRONTEND_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      MYSQL_URL: ${MYSQL_URL:-mysql+pymysql://${MYSQL_USER:-zaqsa}:${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}@mysql:3306/${MYSQL_DATABASE:-zaqsa_hospital}}
+      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_USER:-zaqsa}
-      MINIO_SECRET_KEY: ${MINIO_PASSWORD:-ZaqsaMinio!}
+      MINIO_SECRET_KEY: ${MINIO_PASSWORD:?Set MINIO_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -551,7 +638,7 @@ services:
     ports:
       - "${FRONTEND_PORT:-3001}:80"
     depends_on:
-      - api-gateway
+      - hospital-core
     networks:
       - zaqsa-net
 
@@ -569,7 +656,7 @@ services:
       - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./infrastructure/nginx/certs:/etc/nginx/certs:ro
     depends_on:
-      - api-gateway
+      - hospital-core
     networks:
       - zaqsa-net
 
@@ -595,6 +682,6 @@ services:
     ports:
       - "3000:3000"
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-ZaqsaGrafana!}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in .env}
     networks:
       - zaqsa-net

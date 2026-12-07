@@ -48,10 +48,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        include: ${ACTUATOR_EXPOSURE:health}
   endpoint:
     health:
-      show-details: always
+      show-details: ${ACTUATOR_HEALTH_DETAILS:never}
   metrics:
     export:
       prometheus:
@@ -59,11 +59,13 @@ management:
 
 springdoc:
   api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
     path: /swagger-ui.html
 
 logging:
   level:
-    com.zaqsa.appointment: DEBUG
+    com.zaqsa.appointment: ${LOG_LEVEL:INFO}
     org.springframework.amqp: INFO

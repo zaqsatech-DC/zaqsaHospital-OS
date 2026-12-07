@@ -1,5 +1,6 @@
 package com.zaqsa.radiology.service;
 
+import com.zaqsa.radiology.config.TenantFilter;
 import com.zaqsa.radiology.dto.OrderScanRequest;
 import com.zaqsa.radiology.dto.RadiologyMapper;
 import com.zaqsa.radiology.dto.RadiologyOrderDto;
@@ -34,6 +35,7 @@ public class RadiologyOrderService {
     @Transactional
     public RadiologyOrderDto orderScan(OrderScanRequest request) {
         RadiologyOrder order = RadiologyOrder.builder()
+            .tenantId(requireTenantIdLong())
             .encounterId(request.getEncounterId())
             .patientId(request.getPatientId())
             .modality(request.getModality())
@@ -138,7 +140,7 @@ public class RadiologyOrderService {
 
     @Transactional(readOnly = true)
     public List<RadiologyOrderDto> getOrdersByEncounter(Long encounterId) {
-        return orderRepository.findByEncounterIdOrderByOrderedAtDesc(encounterId)
+        return orderRepository.findByEncounterIdForTenant(encounterId, requireTenantIdLong())
             .stream()
             .map(mapper::toDto)
             .toList();
@@ -146,7 +148,7 @@ public class RadiologyOrderService {
 
     @Transactional(readOnly = true)
     public List<RadiologyOrderDto> getOrdersByPatient(Long patientId) {
-        return orderRepository.findByPatientIdOrderByOrderedAtDesc(patientId)
+        return orderRepository.findByPatientIdForTenant(patientId, requireTenantIdLong())
             .stream()
             .map(mapper::toDto)
             .toList();
@@ -154,15 +156,23 @@ public class RadiologyOrderService {
 
     @Transactional(readOnly = true)
     public List<RadiologyOrderDto> getOrdersByStatus(RadiologyOrderStatus status) {
-        return orderRepository.findByStatusOrderByOrderedAtAsc(status)
+        return orderRepository.findByStatusForTenant(status, requireTenantIdLong())
             .stream()
             .map(mapper::toDto)
             .toList();
     }
 
     public RadiologyOrder findOrderOrThrow(Long orderId) {
-        return orderRepository.findById(orderId)
+        return orderRepository.findByIdForTenant(orderId, requireTenantIdLong())
             .orElseThrow(() -> new ResourceNotFoundException("Radiology order not found: " + orderId));
+    }
+
+    private Long requireTenantIdLong() {
+        String raw = TenantFilter.getCurrentTenant();
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("Missing X-Tenant-Id context");
+        }
+        return Long.parseLong(raw.trim());
     }
 
     private String generateAccessionNumber() {

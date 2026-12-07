@@ -1,11 +1,11 @@
 {
   "identities": [
     {
-      "name": "zaqsa",
+      "name": "CHANGE_ME_MINIO_USER",
       "credentials": [
         {
-          "accessKey": "zaqsa",
-          "secretKey": "ZaqsaMinio!"
+          "accessKey": "CHANGE_ME_MINIO_USER",
+          "secretKey": "CHANGE_ME_STRONG_MINIO_SECRET_KEY"
         }
       ],
       "actions": ["Admin", "Read", "List", "Tagging", "Write"]

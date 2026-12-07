@@ -28,6 +28,24 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(QueueConflictException.class)
+    public ProblemDetail handleQueueConflict(QueueConflictException ex) {
+        log.warn("Queue conflict: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Queue Conflict");
+        problem.setProperty("timestamp", Instant.now());
+        return problem;
+    }
+
+    @ExceptionHandler(QueueAccessDeniedException.class)
+    public ProblemDetail handleQueueForbidden(QueueAccessDeniedException ex) {
+        log.warn("Queue access denied: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        problem.setTitle("Forbidden");
+        problem.setProperty("timestamp", Instant.now());
+        return problem;
+    }
+
     @ExceptionHandler(AppointmentNotFoundException.class)
     public ProblemDetail handleAppointmentNotFound(AppointmentNotFoundException ex) {
         log.warn("Appointment not found: {}", ex.getMessage());

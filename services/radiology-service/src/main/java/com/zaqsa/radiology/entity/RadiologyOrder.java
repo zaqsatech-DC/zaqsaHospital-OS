@@ -1,5 +1,6 @@
 package com.zaqsa.radiology.entity;
 
+import com.zaqsa.radiology.config.TenantFilter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -81,10 +82,20 @@ public class RadiologyOrder {
     @Column(name = "contraindications", columnDefinition = "TEXT")
     private String contraindications;
 
+    @Column(name = "tenant_id")
+    private Long tenantId;
+
     @PrePersist
     protected void onCreate() {
         if (uuid == null || uuid.isBlank()) {
             uuid = UUID.randomUUID().toString();
+        }
+        if (tenantId == null && TenantFilter.getCurrentTenant() != null) {
+            try {
+                tenantId = Long.parseLong(TenantFilter.getCurrentTenant().trim());
+            } catch (NumberFormatException ignored) {
+                // fallback if non-numeric
+            }
         }
         if (orderedAt == null) {
             orderedAt = LocalDateTime.now();

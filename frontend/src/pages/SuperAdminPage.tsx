@@ -107,7 +107,7 @@ export default function SuperAdminPage() {
     branchCity: '',
     adminFullName: '',
     adminUsername: '',
-    adminPassword: 'Password@123',
+    adminPassword: '',
   });
 
   // Subscription & Feature editor states for selected tenant
@@ -128,7 +128,7 @@ export default function SuperAdminPage() {
     fullName: '',
     username: '',
     email: '',
-    password: 'Password@123',
+    password: '',
     roleSlug: 'HOSPITAL_ADMIN',
     branchId: '',
   });
@@ -213,7 +213,7 @@ export default function SuperAdminPage() {
         branchCity: '',
         adminFullName: '',
         adminUsername: '',
-        adminPassword: 'Password@123',
+        adminPassword: '',
       });
       setSelectedTenantId(created.id);
       setDirTenantId(created.id);
@@ -290,7 +290,7 @@ export default function SuperAdminPage() {
     onSuccess: () => {
       setErr('');
       setMsg(`Created staff account ${userForm.username} on Hospital #${dirTenantId}.`);
-      setUserForm({ fullName: '', username: '', email: '', password: 'Password@123', roleSlug: 'DOCTOR', branchId: '' });
+      setUserForm({ fullName: '', username: '', email: '', password: '', roleSlug: 'DOCTOR', branchId: '' });
       qc.invalidateQueries({ queryKey: ['sa-dir-users', dirTenantId] });
       qc.invalidateQueries({ queryKey: ['sa-tenants'] });
     },
@@ -329,7 +329,7 @@ export default function SuperAdminPage() {
         <div className="hero-inner flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <div className="crumb">
-              <Link to="/dashboard">Home</Link> / Super Admin
+              <Link to="/app/dashboard">Home</Link> / Super Admin
             </div>
             <div className="eyebrow">ZAQSA Platform Control</div>
             <h1>Super Admin &amp; Subscriptions</h1>

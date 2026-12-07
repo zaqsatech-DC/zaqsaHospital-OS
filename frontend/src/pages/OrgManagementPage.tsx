@@ -104,6 +104,9 @@ export default function OrgManagementPage() {
       setErrorMsg('');
       setDeptForm({ name: '', code: '', type: 'OPD' });
       qc.invalidateQueries({ queryKey: ['org-departments', selectedBranchId] });
+      qc.invalidateQueries({ queryKey: ['appt-departments'] });
+      qc.invalidateQueries({ queryKey: ['appt-catalog'] });
+      qc.invalidateQueries({ queryKey: ['public-catalog'] });
     },
     onError: onErr,
   });
@@ -124,6 +127,8 @@ export default function OrgManagementPage() {
       setErrorMsg('');
       setUserForm({ fullName: '', username: '', email: '', phone: '', password: '', roleSlug: 'RECEPTIONIST' });
       qc.invalidateQueries({ queryKey: ['org-users', tenantId] });
+      qc.invalidateQueries({ queryKey: ['appt-catalog'] });
+      qc.invalidateQueries({ queryKey: ['public-catalog'] });
     },
     onError: onErr,
   });
@@ -133,6 +138,8 @@ export default function OrgManagementPage() {
     onSuccess: () => {
       setErrorMsg('');
       qc.invalidateQueries({ queryKey: ['org-users', tenantId] });
+      qc.invalidateQueries({ queryKey: ['appt-catalog'] });
+      qc.invalidateQueries({ queryKey: ['public-catalog'] });
     },
     onError: onErr,
   });
@@ -143,6 +150,8 @@ export default function OrgManagementPage() {
     onSuccess: () => {
       setErrorMsg('');
       qc.invalidateQueries({ queryKey: ['org-users', tenantId] });
+      qc.invalidateQueries({ queryKey: ['appt-catalog'] });
+      qc.invalidateQueries({ queryKey: ['public-catalog'] });
     },
     onError: onErr,
   });
@@ -186,8 +195,8 @@ export default function OrgManagementPage() {
               className="min-h-[44px] px-4 inline-flex items-center gap-2 text-[14px] cursor-pointer whitespace-nowrap"
               style={{
                 borderLeft: idx > 0 ? '1px solid var(--line)' : undefined,
-                background: tab === t.id ? 'var(--green)' : 'var(--surface)',
-                color: 'var(--ink)',
+                background: tab === t.id ? 'var(--green-700)' : 'var(--surface)',
+                color: tab === t.id ? '#ffffff' : 'var(--ink)',
                 fontWeight: tab === t.id ? 600 : 500,
               }}
             >
@@ -679,10 +688,10 @@ export default function OrgManagementPage() {
                 <table className="w-full text-[14px] border-collapse">
                   <thead>
                     <tr className="text-left text-[12px] uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
-                      <th className="py-3 pr-4 font-medium">User</th>
-                      <th className="py-3 pr-4 font-medium">Username</th>
-                      <th className="py-3 pr-4 font-medium">Roles</th>
-                      <th className="py-3 pr-4 font-medium">Status</th>
+                      <th className="py-3 pr-2 font-medium">User</th>
+                      <th className="py-3 pr-2 font-medium">Username</th>
+                      <th className="py-3 pr-2 font-medium">Roles</th>
+                      <th className="py-3 pr-2 font-medium">Status</th>
                       <th className="py-3 text-right font-medium">Actions</th>
                     </tr>
                   </thead>
@@ -691,20 +700,20 @@ export default function OrgManagementPage() {
                       <tr
                         key={u.id}
                         className="transition-colors hover:bg-[var(--bg)]"
-                        style={{ height: '56px', borderTop: '1px solid var(--line)' }}
+                        style={{ minHeight: '56px', borderTop: '1px solid var(--line)' }}
                       >
-                        <td className="py-2 pr-4 whitespace-nowrap">
-                          <div className="font-medium" style={{ color: 'var(--ink)' }}>
+                        <td className="py-2 pr-2 max-w-[180px]">
+                          <div className="font-medium truncate" style={{ color: 'var(--ink)' }}>
                             {u.fullName}
                           </div>
-                          <div className="text-xs" style={{ color: 'var(--muted)' }}>
+                          <div className="text-xs truncate" style={{ color: 'var(--muted)' }}>
                             {u.email || u.phone || '—'}
                           </div>
                         </td>
-                        <td className="py-2 pr-4 font-mono text-[13px] whitespace-nowrap" style={{ color: 'var(--ink)' }}>
+                        <td className="py-2 pr-2 font-mono text-[12px]" style={{ color: 'var(--ink)' }}>
                           {u.username}
                         </td>
-                        <td className="py-2 pr-4 whitespace-nowrap">
+                        <td className="py-2 pr-2">
                           <div className="inline-flex flex-wrap gap-1">
                             {u.roles.map((r) => (
                               <span key={r} className="chip duty">
@@ -713,15 +722,15 @@ export default function OrgManagementPage() {
                             ))}
                           </div>
                         </td>
-                        <td className="py-2 pr-4 whitespace-nowrap">
+                        <td className="py-2 pr-2 whitespace-nowrap">
                           <span className={u.status === 'ACTIVE' ? 'chip ok' : 'chip off'}>{u.status}</span>
                         </td>
                         <td className="py-2 text-right whitespace-nowrap">
                           {!u.roles.includes('SUPER_ADMIN') && (
-                            <div className="inline-flex items-center justify-end gap-2">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               <select
                                 aria-label={`Change role for ${u.username}`}
-                                className="input w-auto text-xs"
+                                className="input w-28 text-xs px-2"
                                 value={u.roles[0] ?? ''}
                                 onChange={(e) => assignRoleMut.mutate({ id: u.id, roleSlug: e.target.value })}
                                 title="Change user role"

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { publicApi } from '../lib/api';
 import PublicShell from '../components/PublicShell';
+import { usePublicHospital } from '../public/usePublicData';
 import { AlertCircle, ArrowLeft, CheckCircle2, Clock } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -60,7 +61,9 @@ function localToday(): string {
 
 export default function PublicBookPage() {
   const qc = useQueryClient();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
+  const { data: hospitalData } = usePublicHospital();
   const initialDeptParam = searchParams.get('departmentId') ?? '';
   const initialDocParam = searchParams.get('doctorId') ?? '';
   const initialDateParam = searchParams.get('date') ?? '';
@@ -120,7 +123,7 @@ export default function PublicBookPage() {
   const { data: slots = [], isLoading: loadingSlots, refetch: refetchSlots } = useQuery<PublicSlot[]>({
     queryKey: ['public-slots', doctorId, date],
     queryFn: () => publicApi.getSlots(Number(doctorId), date, 1),
-    enabled: Boolean(doctorId && date),
+    enabled: Boolean(hospitalData && !hospitalData.hospital?.queueMode && doctorId && date),
   });
 
   const bookMut = useMutation({
@@ -184,6 +187,10 @@ export default function PublicBookPage() {
       chiefComplaint: '',
     });
   };
+
+  if (hospitalData?.hospital?.queueMode) {
+    return <Navigate to={`/token${location.search}`} replace />;
+  }
 
   return (
     <PublicShell>

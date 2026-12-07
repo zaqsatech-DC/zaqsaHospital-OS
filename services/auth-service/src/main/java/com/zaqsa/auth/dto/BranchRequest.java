@@ -20,6 +20,8 @@ public class BranchRequest {
     private String phone;
     @Email
     private String email;
+    private String area;
+    private String imageUrl;
     private Integer bedCapacity;
     private Boolean isActive;
 }

@@ -140,8 +140,8 @@ export default function InventoryPage() {
               className="min-h-[44px] px-4 inline-flex items-center gap-2 text-[14px] cursor-pointer whitespace-nowrap"
               style={{
                 borderLeft: idx > 0 ? '1px solid var(--line)' : undefined,
-                background: tab === t.id ? 'var(--green)' : 'var(--surface)',
-                color: 'var(--ink)',
+                background: tab === t.id ? 'var(--green-700)' : 'var(--surface)',
+                color: tab === t.id ? '#ffffff' : 'var(--ink)',
                 fontWeight: tab === t.id ? 600 : 500,
               }}
             >

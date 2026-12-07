@@ -15,6 +15,11 @@ export interface User {
   tenantName?: string;
   plan?: string;
   subscriptionStatus?: string;
+  queueMode?: boolean;
+  queueOpeningMinutesBefore?: number;
+  timezone?: string;
+  isDemo?: boolean;
+  demoIgnoreSessionHours?: boolean;
   enabledFeatures?: string[];
 }
 
@@ -45,6 +50,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           tenantName: ent.tenantName ?? prev.tenantName,
           plan: ent.planCode ?? prev.plan,
           subscriptionStatus: ent.subscriptionStatus ?? prev.subscriptionStatus,
+          queueMode: Boolean(ent.queueMode ?? prev.queueMode),
+          queueOpeningMinutesBefore: ent.queueOpeningMinutesBefore ?? prev.queueOpeningMinutesBefore ?? 60,
+          timezone: ent.timezone ?? prev.timezone ?? 'Asia/Kolkata',
+          isDemo: Boolean(ent.isDemo ?? prev.isDemo),
+          demoIgnoreSessionHours: Boolean(ent.demoIgnoreSessionHours ?? prev.demoIgnoreSessionHours),
           enabledFeatures: Array.isArray(ent.enabledFeatures) ? ent.enabledFeatures : prev.enabledFeatures,
         };
         localStorage.setItem('user', JSON.stringify(next));
@@ -76,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('refreshToken', data.refreshToken);
     localStorage.setItem('user', JSON.stringify(data.user));
     setUser(data.user);
+    await refreshEntitlements();
     return data.user as User;
   };
 

@@ -48,8 +48,8 @@ spring:
       fail-on-unknown-properties: false
 
 minio:
-  endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
-  access-key: ${MINIO_ACCESS_KEY:${MINIO_USER:zaqsa}}
+  endpoint: ${MINIO_ENDPOINT:}
+  access-key: ${MINIO_ACCESS_KEY:${MINIO_USER:}}
   secret-key: ${MINIO_SECRET_KEY:${MINIO_PASSWORD:}}
   bucket-name: ${MINIO_BUCKET:radiology-pacs}
   region: ${MINIO_REGION:us-east-1}
@@ -58,10 +58,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus,metrics
+        include: ${ACTUATOR_EXPOSURE:health}
   endpoint:
     health:
-      show-details: always
+      show-details: ${ACTUATOR_HEALTH_DETAILS:never}
   metrics:
     export:
       prometheus:
@@ -69,8 +69,10 @@ management:
 
 springdoc:
   api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
     path: /api-docs
   swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
     path: /swagger-ui.html
 
 logging:

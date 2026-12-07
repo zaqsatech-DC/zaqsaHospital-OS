@@ -36,13 +36,15 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus,metrics
+        include: ${ACTUATOR_EXPOSURE:health}
   endpoint:
     health:
-      show-details: when_authorized
+      show-details: ${ACTUATOR_HEALTH_DETAILS:never}
 
 springdoc:
   api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
     path: /swagger-ui.html

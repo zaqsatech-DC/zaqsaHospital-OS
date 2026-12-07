@@ -1,0 +1,10 @@
+package com.zaqsa.hospital.hr.exception;
+
+import com.zaqsa.hospital.shared.exception.HospitalDomainException;
+import org.springframework.http.HttpStatus;
+
+public class ResourceNotFoundException extends HospitalDomainException {
+    public ResourceNotFoundException(String message) {
+        super(HttpStatus.NOT_FOUND, "Resource Not Found", "https://zaqsa.com/errors/not-found", message, null);
+    }
+}

@@ -81,20 +81,26 @@ export function isSuperAdminRole(userRoles?: string[]): boolean {
   return hasAnyRole(userRoles, ['SUPER_ADMIN']);
 }
 
+export function normalizeStaffPath(path: string): string {
+  if (path === '/app') return '/dashboard';
+  if (path.startsWith('/app/')) return path.slice(4);
+  return path;
+}
+
 export function isFeatureEnabled(
   enabledFeatures: string[] | undefined,
   path: string,
   userRoles?: string[],
 ): boolean {
   if (isSuperAdminRole(userRoles)) return true;
-  const key = ROUTE_FEATURE_MAP[path];
+  const key = ROUTE_FEATURE_MAP[normalizeStaffPath(path)];
   if (!key) return true;
   if (!enabledFeatures) return true;
   return enabledFeatures.includes(key);
 }
 
 export function canAccessRoute(userRoles: string[] | undefined, path: string): boolean {
-  const allowed = ROUTE_ROLES[path];
+  const allowed = ROUTE_ROLES[normalizeStaffPath(path)];
   if (!allowed) return true;
   return hasAnyRole(userRoles, allowed);
 }

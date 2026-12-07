@@ -151,378 +151,702 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     INDEX idx_refresh_user (user_id)
 ) ENGINE=InnoDB;
 
--- =============================================================================
--- SECTION 3: PATIENT REGISTRY
--- =============================================================================
+-- SECTION 3..8 (Patient, Encounter, Appointment, EMR, IPD) managed with UUID/JPA-aligned schema
 
-CREATE TABLE IF NOT EXISTS patients (
-    id                  BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid                CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    tenant_id           BIGINT UNSIGNED NOT NULL,
-    uhid                VARCHAR(30) NOT NULL,         -- Universal Hospital ID
-    abha_id             VARCHAR(50),                   -- Ayushman Bharat Health Account
-    salutation          ENUM('Mr','Mrs','Ms','Dr','Master','Baby','Others'),
-    first_name          VARCHAR(100) NOT NULL,
-    middle_name         VARCHAR(100),
-    last_name           VARCHAR(100),
-    date_of_birth       DATE,
-    age_years           TINYINT UNSIGNED,              -- if DOB unknown
-    gender              ENUM('MALE','FEMALE','OTHER','UNKNOWN') NOT NULL,
-    blood_group         ENUM('A+','A-','B+','B-','AB+','AB-','O+','O-','UNKNOWN'),
-    marital_status      ENUM('SINGLE','MARRIED','DIVORCED','WIDOWED','OTHER'),
-    nationality         VARCHAR(100) DEFAULT 'Indian',
-    religion            VARCHAR(100),
-    occupation          VARCHAR(100),
-    education           VARCHAR(100),
-    primary_phone       VARCHAR(20) NOT NULL,
-    secondary_phone     VARCHAR(20),
-    email               VARCHAR(255),
-    address_line1       VARCHAR(255),
-    address_line2       VARCHAR(255),
-    city                VARCHAR(100),
-    state               VARCHAR(100),
-    pincode             VARCHAR(10),
-    country             VARCHAR(100) DEFAULT 'India',
-    emergency_contact_name  VARCHAR(200),
-    emergency_contact_phone VARCHAR(20),
-    emergency_relation  VARCHAR(100),
-    id_type             ENUM('AADHAR','PAN','PASSPORT','VOTER_ID','DRIVING_LICENSE','OTHER'),
-    id_number           VARCHAR(50),
-    referred_by         VARCHAR(200),
-    registration_date   DATE NOT NULL DEFAULT (CURDATE()),
-    registration_branch BIGINT UNSIGNED,
-    is_active           TINYINT(1) NOT NULL DEFAULT 1,
-    created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-    UNIQUE KEY uq_patient_uhid (tenant_id, uhid),
-    INDEX idx_patient_phone (primary_phone),
-    INDEX idx_patient_abha (abha_id),
-    INDEX idx_patient_name (last_name, first_name),
-    INDEX idx_patient_tenant (tenant_id)
-) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS patient_consents (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    consent_type    ENUM('GENERAL','DATA_SHARING','RESEARCH','MARKETING','PROXY') NOT NULL,
-    given           TINYINT(1) NOT NULL DEFAULT 0,
-    given_by        VARCHAR(200),
-    given_at        DATETIME,
-    revoked_at      DATETIME,
-    document_url    VARCHAR(500),
-    created_by      BIGINT UNSIGNED,
-    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
-    INDEX idx_consent_patient (patient_id)
-) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS `admissions` (
+  `id` binary(16) NOT NULL,
+  `admission_number` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `admission_type` enum('DAYCARE','ELECTIVE','EMERGENCY','NEWBORN','TRANSFER_IN') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `admitted_at` datetime(6) NOT NULL,
+  `admitted_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `attending_doctor_id` binary(16) NOT NULL,
+  `branch_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `chief_complaint` text COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime(6) NOT NULL,
+  `discharge_disposition` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `discharge_summary` text COLLATE utf8mb4_unicode_ci,
+  `discharged_at` datetime(6) DEFAULT NULL,
+  `discharged_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `encounter_id` binary(16) DEFAULT NULL,
+  `expected_discharge_at` datetime(6) DEFAULT NULL,
+  `notes` text COLLATE utf8mb4_unicode_ci,
+  `patient_id` binary(16) NOT NULL,
+  `patient_uhid` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `provisional_diagnosis` text COLLATE utf8mb4_unicode_ci,
+  `status` enum('ADMITTED','DISCHARGED','EXPIRED','TRANSFERRED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `bed_id` binary(16) NOT NULL,
+  `ward_id` binary(16) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_admissions_number` (`tenant_id`,`admission_number`),
+  KEY `idx_admissions_tenant_status` (`tenant_id`,`status`),
+  KEY `idx_admissions_patient` (`tenant_id`,`patient_id`),
+  KEY `FKbge98m8vnmk3fvlh1p9ljnmnm` (`bed_id`),
+  KEY `FKa16aijircdtaw8hea9g0iei6d` (`ward_id`),
+  CONSTRAINT `FKa16aijircdtaw8hea9g0iei6d` FOREIGN KEY (`ward_id`) REFERENCES `wards` (`id`),
+  CONSTRAINT `FKbge98m8vnmk3fvlh1p9ljnmnm` FOREIGN KEY (`bed_id`) REFERENCES `beds` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `appointment_slots` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `block_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `booked_count` int NOT NULL,
+  `branch_id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) DEFAULT NULL,
+  `created_by` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `department_id` bigint NOT NULL,
+  `doctor_id` bigint NOT NULL,
+  `end_time` time(6) NOT NULL,
+  `is_blocked` bit(1) NOT NULL,
+  `max_capacity` int NOT NULL,
+  `slot_date` date NOT NULL,
+  `slot_type` enum('EMERGENCY','FOLLOW_UP','REFERRAL','SCHEDULED','TELECONSULTATION','WALK_IN') COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `start_time` time(6) NOT NULL,
+  `tenant_id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) DEFAULT NULL,
+  `version` bigint DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_slot_doctor_date` (`doctor_id`,`slot_date`),
+  KEY `idx_slot_tenant` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `appointments` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `appointment_date` date NOT NULL,
+  `appointment_number` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `appointment_type` enum('EMERGENCY','FOLLOW_UP','REFERRAL','SCHEDULED','TELECONSULTATION','WALK_IN') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `branch_id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cancellation_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `checked_in_at` datetime(6) DEFAULT NULL,
+  `chief_complaint` text COLLATE utf8mb4_unicode_ci,
+  `completed_at` datetime(6) DEFAULT NULL,
+  `created_at` datetime(6) DEFAULT NULL,
+  `created_by` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `department_id` bigint NOT NULL,
+  `department_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `doctor_id` bigint NOT NULL,
+  `doctor_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `follow_up_of` bigint DEFAULT NULL,
+  `is_urgent` bit(1) NOT NULL,
+  `notes` text COLLATE utf8mb4_unicode_ci,
+  `patient_id` bigint NOT NULL,
+  `patient_uhid` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `referring_doctor_id` bigint DEFAULT NULL,
+  `rescheduled_from` bigint DEFAULT NULL,
+  `source` enum('CALL_CENTER','INTERNAL','MOBILE_APP','ONLINE_PORTAL','REFERRAL','WALK_IN') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('CANCELLED','CHECKED_IN','COMPLETED','CONFIRMED','IN_PROGRESS','NO_SHOW','PENDING','RESCHEDULED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `token_number` int DEFAULT NULL,
+  `updated_at` datetime(6) DEFAULT NULL,
+  `updated_by` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `version` bigint DEFAULT NULL,
+  `slot_id` bigint DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `UKqwnib98dh4h1lxbfk1rgeb1e7` (`appointment_number`),
+  KEY `idx_appt_patient` (`patient_id`),
+  KEY `idx_appt_doctor_date` (`doctor_id`,`appointment_date`),
+  KEY `idx_appt_tenant_dept` (`tenant_id`,`department_id`),
+  KEY `idx_appt_status` (`status`),
+  KEY `idx_appt_token` (`token_number`,`appointment_date`,`department_id`),
+  KEY `FKmyaw0q6vm88nedh13msfjtvry` (`slot_id`),
+  CONSTRAINT `FKmyaw0q6vm88nedh13msfjtvry` FOREIGN KEY (`slot_id`) REFERENCES `appointment_slots` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `bed_transfers` (
+  `id` binary(16) NOT NULL,
+  `branch_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `reason` varchar(512) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `transferred_at` datetime(6) NOT NULL,
+  `transferred_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `admission_id` binary(16) NOT NULL,
+  `from_bed_id` binary(16) NOT NULL,
+  `from_ward_id` binary(16) NOT NULL,
+  `to_bed_id` binary(16) NOT NULL,
+  `to_ward_id` binary(16) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_bed_transfers_admission` (`tenant_id`,`admission_id`),
+  KEY `idx_bed_transfers_time` (`transferred_at`),
+  KEY `FK2fkw86021ypnqxh8tm3rq7qi0` (`admission_id`),
+  KEY `FK30bfg4ngy4f6jur0obdbxnnfx` (`from_bed_id`),
+  KEY `FKqlj5s73mbvysx5jkwkr8q67sd` (`from_ward_id`),
+  KEY `FKf1b7dryb4dj0gq8fake9jb06c` (`to_bed_id`),
+  KEY `FK9eyjb26yaeow5w847ih3w1nrt` (`to_ward_id`),
+  CONSTRAINT `FK2fkw86021ypnqxh8tm3rq7qi0` FOREIGN KEY (`admission_id`) REFERENCES `admissions` (`id`),
+  CONSTRAINT `FK30bfg4ngy4f6jur0obdbxnnfx` FOREIGN KEY (`from_bed_id`) REFERENCES `beds` (`id`),
+  CONSTRAINT `FK9eyjb26yaeow5w847ih3w1nrt` FOREIGN KEY (`to_ward_id`) REFERENCES `wards` (`id`),
+  CONSTRAINT `FKf1b7dryb4dj0gq8fake9jb06c` FOREIGN KEY (`to_bed_id`) REFERENCES `beds` (`id`),
+  CONSTRAINT `FKqlj5s73mbvysx5jkwkr8q67sd` FOREIGN KEY (`from_ward_id`) REFERENCES `wards` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `beds` (
+  `id` binary(16) NOT NULL,
+  `bed_number` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `bed_type` enum('CCU','DELUXE','GENERAL','ICU','ISOLATION','NICU','PICU','PRIVATE','SEMI_PRIVATE','STEP_DOWN') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `branch_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cleaning_verified_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `current_admission_id` binary(16) DEFAULT NULL,
+  `current_patient_id` binary(16) DEFAULT NULL,
+  `daily_rate` decimal(12,2) DEFAULT NULL,
+  `has_monitor` bit(1) NOT NULL,
+  `has_oxygen` bit(1) NOT NULL,
+  `has_ventilator` bit(1) NOT NULL,
+  `is_active` bit(1) NOT NULL,
+  `is_isolation` bit(1) NOT NULL,
+  `last_cleaned_at` datetime(6) DEFAULT NULL,
+  `reserved_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reserved_until` datetime(6) DEFAULT NULL,
+  `room_number` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` enum('AVAILABLE','BEING_CLEANED','MAINTENANCE','OCCUPIED','RESERVED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `version` bigint DEFAULT NULL,
+  `ward_id` binary(16) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_beds_number_ward` (`ward_id`,`bed_number`),
+  KEY `idx_beds_tenant_status` (`tenant_id`,`status`),
+  KEY `idx_beds_ward_status` (`ward_id`,`status`),
+  CONSTRAINT `FKccoswfceny9biqfp1jkcpcrqy` FOREIGN KEY (`ward_id`) REFERENCES `wards` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `clinical_notes` (
+  `id` binary(16) NOT NULL,
+  `amended_from_note_id` binary(16) DEFAULT NULL,
+  `amendment_reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `assessment` text COLLATE utf8mb4_unicode_ci,
+  `author_id` binary(16) NOT NULL,
+  `content` text COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime(6) NOT NULL,
+  `document_object_key` varchar(512) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `encounter_id` binary(16) NOT NULL,
+  `is_current` bit(1) NOT NULL,
+  `is_signed` bit(1) NOT NULL,
+  `note_group_id` binary(16) NOT NULL,
+  `note_type` enum('CONSULTATION','DISCHARGE_SUMMARY','EMERGENCY','NURSING','PROCEDURE','PROGRESS','SOAP') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `objective` text COLLATE utf8mb4_unicode_ci,
+  `plan` text COLLATE utf8mb4_unicode_ci,
+  `signature_hash` varchar(256) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `signed_at` datetime(6) DEFAULT NULL,
+  `signed_by` binary(16) DEFAULT NULL,
+  `subjective` text COLLATE utf8mb4_unicode_ci,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `version` int NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_notes_tenant_encounter` (`tenant_id`,`encounter_id`),
+  KEY `idx_notes_group_current` (`tenant_id`,`note_group_id`,`is_current`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `diagnoses` (
+  `id` binary(16) NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `description` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `diagnosed_at` datetime(6) NOT NULL,
+  `diagnosed_by` binary(16) NOT NULL,
+  `diagnosis_type` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `encounter_id` binary(16) NOT NULL,
+  `icd10_code` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `is_primary` bit(1) NOT NULL,
+  `notes` varchar(1000) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `patient_id` binary(16) DEFAULT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_diagnoses_tenant_encounter` (`tenant_id`,`encounter_id`),
+  KEY `idx_diagnoses_icd10` (`icd10_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `encounter_charges` (
+  `id` binary(16) NOT NULL,
+  `billed` bit(1) NOT NULL,
+  `branch_id` binary(16) NOT NULL,
+  `category` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `discount_amount` decimal(12,2) NOT NULL,
+  `discount_approved_by` binary(16) DEFAULT NULL,
+  `discount_percent` decimal(5,2) NOT NULL,
+  `discount_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `encounter_id` binary(16) NOT NULL,
+  `invoice_id` binary(16) DEFAULT NULL,
+  `net_amount` decimal(12,2) NOT NULL,
+  `patient_id` binary(16) NOT NULL,
+  `posted_by` binary(16) NOT NULL,
+  `quantity` int NOT NULL,
+  `service_code` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `service_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tax_amount` decimal(12,2) NOT NULL,
+  `tenant_id` binary(16) NOT NULL,
+  `unit_price` decimal(12,2) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_charge_tenant_encounter` (`tenant_id`,`encounter_id`),
+  KEY `idx_charge_invoice` (`invoice_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `encounters` (
+  `id` binary(16) NOT NULL,
+  `appointment_id` binary(16) DEFAULT NULL,
+  `attending_doctor_id` binary(16) NOT NULL,
+  `branch_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cancellation_reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `chief_complaint` varchar(1000) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `closed_at` datetime(6) DEFAULT NULL,
+  `closed_by` binary(16) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `department_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `encounter_type` enum('DAYCARE','EMERGENCY','IPD','OPD','TELEMEDICINE') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `opened_at` datetime(6) NOT NULL,
+  `patient_id` binary(16) DEFAULT NULL,
+  `status` enum('CANCELLED','CLOSED','IN_PROGRESS','OPEN') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `temporary_patient_ref` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `triage_level` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_encounters_tenant_patient` (`tenant_id`,`patient_id`),
+  KEY `idx_encounters_tenant_status` (`tenant_id`,`status`),
+  KEY `idx_encounters_doctor` (`tenant_id`,`attending_doctor_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `insurance_claims` (
+  `id` binary(16) NOT NULL,
+  `approved_amount` decimal(12,2) DEFAULT NULL,
+  `branch_id` binary(16) NOT NULL,
+  `claim_number` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `claimed_amount` decimal(12,2) NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `created_by` binary(16) NOT NULL,
+  `invoice_id` binary(16) NOT NULL,
+  `patient_id` binary(16) NOT NULL,
+  `payer_id` binary(16) NOT NULL,
+  `policy_number` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `policy_verified` bit(1) NOT NULL,
+  `reconciled_at` datetime(6) DEFAULT NULL,
+  `rejection_reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `settled_amount` decimal(12,2) DEFAULT NULL,
+  `status` enum('APPROVED','DRAFT','PARTIALLY_APPROVED','PRE_AUTH_APPROVED','PRE_AUTH_REJECTED','PRE_AUTH_REQUESTED','REJECTED','SETTLED','SUBMITTED','UNDER_REVIEW') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `submitted_at` datetime(6) DEFAULT NULL,
+  `tenant_id` binary(16) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_claim_tenant_number` (`tenant_id`,`claim_number`),
+  KEY `idx_claim_tenant_invoice` (`tenant_id`,`invoice_id`),
+  KEY `idx_claim_tenant_status` (`tenant_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `insurance_payers` (
+  `id` binary(16) NOT NULL,
+  `active` bit(1) NOT NULL,
+  `contact_email` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `contact_phone` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `payer_code` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `payer_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `payer_type` enum('CHARITY','CORPORATE','GOVERNMENT','INSURANCE','SELF_PAY') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` binary(16) NOT NULL,
+  `tpa_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_payer_tenant_code` (`tenant_id`,`payer_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `invoices` (
+  `id` binary(16) NOT NULL,
+  `balance_due` decimal(12,2) NOT NULL,
+  `branch_id` binary(16) NOT NULL,
+  `cancellation_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `cancelled_at` datetime(6) DEFAULT NULL,
+  `clinical_closed` bit(1) NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `created_by` binary(16) NOT NULL,
+  `currency` varchar(3) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `discount_amount` decimal(12,2) NOT NULL,
+  `due_at` datetime(6) DEFAULT NULL,
+  `encounter_id` binary(16) NOT NULL,
+  `financial_closed` bit(1) NOT NULL,
+  `gross_amount` decimal(12,2) NOT NULL,
+  `invoice_number` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `invoice_type` enum('DIAGNOSTIC','EMERGENCY','IPD','OPD','PACKAGE','PHARMACY') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `issued_at` datetime(6) NOT NULL,
+  `net_amount` decimal(12,2) NOT NULL,
+  `paid_amount` decimal(12,2) NOT NULL,
+  `patient_id` binary(16) NOT NULL,
+  `payer_type` enum('CHARITY','CORPORATE','GOVERNMENT','INSURANCE','SELF_PAY') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('CANCELLED','DRAFT','FINANCIALLY_CLOSED','ISSUED','PAID','PARTIALLY_PAID','REFUNDED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tax_amount` decimal(12,2) NOT NULL,
+  `tenant_id` binary(16) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_invoice_tenant_number` (`tenant_id`,`invoice_number`),
+  KEY `idx_invoice_tenant_encounter` (`tenant_id`,`encounter_id`),
+  KEY `idx_invoice_tenant_patient` (`tenant_id`,`patient_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `medication_administrations` (
+  `id` binary(16) NOT NULL,
+  `administered_at` datetime(6) DEFAULT NULL,
+  `administered_by` binary(16) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `dose_given` decimal(10,3) DEFAULT NULL,
+  `dose_unit` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `encounter_id` binary(16) NOT NULL,
+  `escalated` bit(1) NOT NULL,
+  `escalated_at` datetime(6) DEFAULT NULL,
+  `medication_order_id` binary(16) NOT NULL,
+  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `scheduled_at` datetime(6) NOT NULL,
+  `status` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_med_admin_order` (`tenant_id`,`medication_order_id`),
+  KEY `idx_med_admin_scheduled` (`tenant_id`,`status`,`scheduled_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `medication_orders` (
+  `id` binary(16) NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `discontinue_reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `discontinued_at` datetime(6) DEFAULT NULL,
+  `discontinued_by` binary(16) DEFAULT NULL,
+  `dose` decimal(10,3) NOT NULL,
+  `dose_unit` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `drug_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `duration_days` int DEFAULT NULL,
+  `encounter_id` binary(16) NOT NULL,
+  `end_date` datetime(6) DEFAULT NULL,
+  `frequency` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `generic_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `held_at` datetime(6) DEFAULT NULL,
+  `held_by` binary(16) DEFAULT NULL,
+  `hold_reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `instructions` varchar(1000) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ordered_at` datetime(6) NOT NULL,
+  `ordered_by` binary(16) NOT NULL,
+  `patient_id` binary(16) DEFAULT NULL,
+  `quantity` int DEFAULT NULL,
+  `route` enum('IM','INHALATION','IV','NASAL','OPHTHALMIC','ORAL','OTIC','RECTAL','SC','SUBLINGUAL','TOPICAL') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `rxnorm_code` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `start_date` datetime(6) DEFAULT NULL,
+  `status` enum('ACTIVE','CANCELLED','COMPLETED','DISCONTINUED','ON_HOLD') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_med_orders_tenant_encounter` (`tenant_id`,`encounter_id`),
+  KEY `idx_med_orders_status` (`tenant_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `operation_theatres` (
+  `id` binary(16) NOT NULL,
+  `branch_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `floor` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `has_laminar_flow` bit(1) NOT NULL,
+  `is_active` bit(1) NOT NULL,
+  `name` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `specialty` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `theatre_code` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_ot_code` (`tenant_id`,`theatre_code`),
+  KEY `idx_ot_tenant_branch` (`tenant_id`,`branch_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `patient_allergies` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `is_active` bit(1) NOT NULL,
+  `allergen_code` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `allergen_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `allergen_type` enum('DRUG','ENVIRONMENT','FOOD','LATEX','OTHER') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `onset_date` date DEFAULT NULL,
+  `reaction` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `recorded_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `severity` enum('LIFE_THREATENING','MILD','MODERATE','SEVERE') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `verification_status` enum('CONFIRMED','REFUTED','RESOLVED','SUSPECTED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `patient_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_allergies_tenant_patient` (`tenant_id`,`patient_id`),
+  KEY `FKklnsfdi730wjhwd6g2uynyg32` (`patient_id`),
+  CONSTRAINT `FKklnsfdi730wjhwd6g2uynyg32` FOREIGN KEY (`patient_id`) REFERENCES `patients` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `patient_consents` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `consent_type` enum('ANESTHESIA','DATA_SHARING_ABDM','DOCUMENT_STORAGE','GENERAL_TREATMENT','MARKETING','ORGAN_DONATION','PATIENT_PHOTO','RESEARCH','SURGICAL_PROCEDURE','TELEMEDICINE') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `document_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `expires_at` datetime(6) DEFAULT NULL,
+  `granted_at` datetime(6) NOT NULL,
+  `ip_address` varchar(45) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `policy_version` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `purpose` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `revocation_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `revoked_at` datetime(6) DEFAULT NULL,
+  `signed_by` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` enum('EXPIRED','GRANTED','PENDING','REVOKED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `witness_name` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `patient_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_consents_tenant_patient` (`tenant_id`,`patient_id`),
+  KEY `idx_consents_type_status` (`tenant_id`,`consent_type`,`status`),
+  KEY `FKgpjllovsy5tb9j7u45w9odc3d` (`patient_id`),
+  CONSTRAINT `FKgpjllovsy5tb9j7u45w9odc3d` FOREIGN KEY (`patient_id`) REFERENCES `patients` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `patient_documents` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `is_active` bit(1) NOT NULL,
+  `content_type` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `document_type` enum('ABHA_CARD','CLINICAL_RECORD','CONSENT_FORM','ID_PROOF','INSURANCE_CARD','OTHER','PATIENT_PHOTO','REFERRAL_LETTER') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `file_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `file_size` bigint NOT NULL,
+  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `object_key` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `title` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `uploaded_by` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `patient_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_docs_tenant_patient` (`tenant_id`,`patient_id`),
+  KEY `idx_docs_tenant_type` (`tenant_id`,`document_type`),
+  KEY `FKp79ws4v6evvpkfv9il1rxcemc` (`patient_id`),
+  CONSTRAINT `FKp79ws4v6evvpkfv9il1rxcemc` FOREIGN KEY (`patient_id`) REFERENCES `patients` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `patient_merge_audits` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `merged_by` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `source_patient_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_uhid` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `target_patient_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `target_uhid` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `transferred_allergies` int NOT NULL,
+  `transferred_consents` int NOT NULL,
+  `transferred_documents` int NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_merge_tenant_target` (`tenant_id`,`target_patient_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `patient_proxies` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `access_level` enum('BILLING_ONLY','EMERGENCY_ONLY','FULL','MEDICAL_RECORDS_ONLY') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `is_active` bit(1) NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `email` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `id_proof_number` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `id_proof_type` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `phone` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `is_primary_decision_maker` bit(1) NOT NULL,
+  `proxy_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `relationship` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `valid_from` datetime(6) DEFAULT NULL,
+  `valid_until` datetime(6) DEFAULT NULL,
+  `patient_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_proxies_tenant_patient` (`tenant_id`,`patient_id`),
+  KEY `FKpmd923h7vsxv8eqn151v8vu5d` (`patient_id`),
+  CONSTRAINT `FKpmd923h7vsxv8eqn151v8vu5d` FOREIGN KEY (`patient_id`) REFERENCES `patients` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `patient_registration_configs` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `address_mode` enum('CITY_ONLY','OPTIONAL','REQUIRED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `allow_estimated_age` bit(1) NOT NULL,
+  `default_age_unit` enum('DAYS','MONTHS','WEEKS','YEARS') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `default_country` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `default_language` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `require_photo_consent` bit(1) NOT NULL,
+  `supported_languages` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_reg_cfg_tenant` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `patients` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `abha_address` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `abha_number` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_abha_verified` bit(1) NOT NULL,
+  `address_line1` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `address_line2` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_age_estimated` bit(1) NOT NULL,
+  `allergy_status` enum('KNOWN','NONE_KNOWN','UNKNOWN') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `alternate_phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `blood_group` varchar(10) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_blood_group_verified` bit(1) NOT NULL,
+  `blood_group_verified_at` datetime(6) DEFAULT NULL,
+  `blood_group_verified_by` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `branch_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `city` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `country` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `created_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `date_of_birth` date DEFAULT NULL,
+  `is_deceased` bit(1) NOT NULL,
+  `deceased_at` datetime(6) DEFAULT NULL,
+  `email` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `emergency_contact_name` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `emergency_contact_phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `emergency_contact_relation` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `estimated_age` int DEFAULT NULL,
+  `estimated_age_unit` enum('DAYS','MONTHS','WEEKS','YEARS') COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `first_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `gender` enum('FEMALE','MALE','OTHER','UNKNOWN') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `guardian_name` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `guardian_phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `guardian_relation` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `insurance_group_number` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `insurance_policy_number` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `insurance_provider` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `insurance_valid_until` date DEFAULT NULL,
+  `last_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `marital_status` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `merged_at` datetime(6) DEFAULT NULL,
+  `merged_by` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `merged_into_patient_id` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `middle_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `national_id_number` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `national_id_type` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `nationality` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `occupation` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_phone_unavailable` bit(1) NOT NULL,
+  `phone_unavailable_reason` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `photo_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `postal_code` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `preferred_language` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `state` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` enum('ACTIVE','DECEASED','INACTIVE','MERGED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `is_temporary_emergency` bit(1) NOT NULL,
+  `temporary_identifier` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `uhid` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `updated_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `version` bigint DEFAULT NULL,
+  `is_vip` bit(1) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_patients_tenant_uhid` (`tenant_id`,`uhid`),
+  KEY `idx_patients_tenant_phone` (`tenant_id`,`phone`),
+  KEY `idx_patients_tenant_name` (`tenant_id`,`last_name`,`first_name`),
+  KEY `idx_patients_tenant_abha` (`tenant_id`,`abha_number`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `payments` (
+  `id` binary(16) NOT NULL,
+  `amount` decimal(12,2) NOT NULL,
+  `branch_id` binary(16) NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `idempotency_key` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `invoice_id` binary(16) NOT NULL,
+  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `parent_payment_id` binary(16) DEFAULT NULL,
+  `patient_id` binary(16) NOT NULL,
+  `payment_method` enum('BANK_TRANSFER','CARD','CASH','CHEQUE','INSURANCE_SETTLEMENT','UPI','WALLET') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `received_by` binary(16) NOT NULL,
+  `reference_number` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_refund` bit(1) NOT NULL,
+  `status` enum('COMPLETED','FAILED','REFUNDED','REVERSED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` binary(16) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_payment_idempotency_key` (`tenant_id`,`idempotency_key`),
+  KEY `idx_payment_tenant_invoice` (`tenant_id`,`invoice_id`),
+  KEY `idx_payment_tenant_created` (`tenant_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `surgery_schedules` (
+  `id` binary(16) NOT NULL,
+  `actual_end` datetime(6) DEFAULT NULL,
+  `actual_start` datetime(6) DEFAULT NULL,
+  `anesthesia_type` enum('EPIDURAL','GENERAL','LOCAL','REGIONAL','SEDATION','SPINAL') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `anesthesiologist_id` binary(16) DEFAULT NULL,
+  `branch_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `checklist_completed` bit(1) NOT NULL,
+  `checklist_verified_at` datetime(6) DEFAULT NULL,
+  `checklist_verified_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `lead_surgeon_id` binary(16) NOT NULL,
+  `patient_id` binary(16) NOT NULL,
+  `post_op_notes` text COLLATE utf8mb4_unicode_ci,
+  `pre_op_notes` text COLLATE utf8mb4_unicode_ci,
+  `procedure_code` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `procedure_name` varchar(256) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `scheduled_end` datetime(6) NOT NULL,
+  `scheduled_start` datetime(6) NOT NULL,
+  `sign_in_completed` bit(1) NOT NULL,
+  `sign_out_completed` bit(1) NOT NULL,
+  `status` enum('CANCELLED','COMPLETED','IN_PROGRESS','POSTPONED','POST_OP','PRE_OP','SCHEDULED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `time_out_completed` bit(1) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `admission_id` binary(16) DEFAULT NULL,
+  `theatre_id` binary(16) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_surgery_tenant_status` (`tenant_id`,`status`),
+  KEY `idx_surgery_theatre_time` (`theatre_id`,`scheduled_start`,`scheduled_end`),
+  KEY `idx_surgery_admission` (`admission_id`),
+  CONSTRAINT `FK8ra6edm6iuda5hj8lamocmdem` FOREIGN KEY (`admission_id`) REFERENCES `admissions` (`id`),
+  CONSTRAINT `FKeas8fvte0q9kcbbkh0pyxyus2` FOREIGN KEY (`theatre_id`) REFERENCES `operation_theatres` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `tariffs` (
+  `id` binary(16) NOT NULL,
+  `active` bit(1) NOT NULL,
+  `base_price` decimal(12,2) NOT NULL,
+  `branch_id` binary(16) DEFAULT NULL,
+  `category` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `currency` varchar(3) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `effective_from` date NOT NULL,
+  `effective_to` date DEFAULT NULL,
+  `payer_type` enum('CHARITY','CORPORATE','GOVERNMENT','INSURANCE','SELF_PAY') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `service_code` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `service_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tax_percent` decimal(5,2) NOT NULL,
+  `tenant_id` binary(16) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_tariff_tenant_code_cat_payer` (`tenant_id`,`service_code`,`category`,`payer_type`),
+  KEY `idx_tariff_tenant_code` (`tenant_id`,`service_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `vitals` (
+  `id` binary(16) NOT NULL,
+  `blood_glucose_mg_dl` decimal(6,2) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `critical_flags` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `diastolic_bp` int DEFAULT NULL,
+  `encounter_id` binary(16) NOT NULL,
+  `heart_rate_bpm` int DEFAULT NULL,
+  `height_cm` decimal(5,2) DEFAULT NULL,
+  `is_critical` bit(1) NOT NULL,
+  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `pain_score` int DEFAULT NULL,
+  `patient_id` binary(16) DEFAULT NULL,
+  `recorded_at` datetime(6) NOT NULL,
+  `recorded_by` binary(16) NOT NULL,
+  `respiratory_rate` int DEFAULT NULL,
+  `spo2_percent` int DEFAULT NULL,
+  `systolic_bp` int DEFAULT NULL,
+  `temperature_c` decimal(4,1) DEFAULT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `weight_kg` decimal(5,2) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_vitals_tenant_encounter` (`tenant_id`,`encounter_id`),
+  KEY `idx_vitals_recorded_at` (`recorded_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `wards` (
+  `id` binary(16) NOT NULL,
+  `branch_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `building` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `department_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `floor` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_active` bit(1) NOT NULL,
+  `name` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `nursing_station_phone` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tenant_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `total_capacity` int NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `ward_code` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `ward_type` enum('CARDIAC','GENERAL','ICU','ISOLATION','MATERNITY','MEDICAL','NICU','ONCOLOGY','ORTHOPEDIC','PEDIATRIC','SURGICAL') COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_wards_code` (`tenant_id`,`ward_code`),
+  KEY `idx_wards_tenant_branch` (`tenant_id`,`branch_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS patient_allergies (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    allergen        VARCHAR(255) NOT NULL,
-    allergen_type   ENUM('DRUG','FOOD','ENVIRONMENT','OTHER') NOT NULL,
-    reaction        VARCHAR(500),
-    severity        ENUM('MILD','MODERATE','SEVERE','LIFE_THREATENING'),
-    status          ENUM('ACTIVE','INACTIVE','RESOLVED') NOT NULL DEFAULT 'ACTIVE',
-    recorded_by     BIGINT UNSIGNED,
-    recorded_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
-    INDEX idx_allergy_patient (patient_id)
-) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS patient_proxies (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    proxy_name      VARCHAR(200) NOT NULL,
-    proxy_phone     VARCHAR(20) NOT NULL,
-    relationship    VARCHAR(100),
-    scope           SET('VIEW_RECORDS','BOOK_APPOINTMENT','PAY_BILLS','FULL') NOT NULL DEFAULT 'VIEW_RECORDS',
-    is_active       TINYINT(1) NOT NULL DEFAULT 1,
-    authorized_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
-    INDEX idx_proxy_patient (patient_id)
-) ENGINE=InnoDB;
-
--- =============================================================================
--- SECTION 4: ENCOUNTERS (links every clinical event)
--- =============================================================================
-
-CREATE TABLE IF NOT EXISTS encounters (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    tenant_id       BIGINT UNSIGNED NOT NULL,
-    branch_id       BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    encounter_type  ENUM('OPD','EMERGENCY','IPD','DAY_CARE','TELE') NOT NULL,
-    status          ENUM('OPEN','IN_PROGRESS','DISCHARGED','CLOSED','CANCELLED') NOT NULL DEFAULT 'OPEN',
-    department_id   BIGINT UNSIGNED,
-    attending_doctor_id BIGINT UNSIGNED,
-    visit_number    VARCHAR(30) NOT NULL,
-    chief_complaint TEXT,
-    start_time      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    end_time        DATETIME,
-    admission_id    BIGINT UNSIGNED,
-    created_by      BIGINT UNSIGNED,
-    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-    FOREIGN KEY (branch_id) REFERENCES branches(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    UNIQUE KEY uq_encounter_visit (tenant_id, visit_number),
-    INDEX idx_encounter_patient (patient_id),
-    INDEX idx_encounter_doctor (attending_doctor_id),
-    INDEX idx_encounter_status (status),
-    INDEX idx_encounter_date (start_time)
-) ENGINE=InnoDB;
-
--- =============================================================================
--- SECTION 5: APPOINTMENTS (Module 05)
--- =============================================================================
-
-CREATE TABLE IF NOT EXISTS appointment_slots (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    branch_id       BIGINT UNSIGNED NOT NULL,
-    department_id   BIGINT UNSIGNED NOT NULL,
-    doctor_id       BIGINT UNSIGNED NOT NULL,
-    slot_date       DATE NOT NULL,
-    start_time      TIME NOT NULL,
-    end_time        TIME NOT NULL,
-    max_patients    TINYINT UNSIGNED NOT NULL DEFAULT 1,
-    booked_count    TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    is_blocked      TINYINT(1) NOT NULL DEFAULT 0,
-    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (branch_id) REFERENCES branches(id),
-    FOREIGN KEY (department_id) REFERENCES departments(id),
-    INDEX idx_slot_doctor_date (doctor_id, slot_date),
-    INDEX idx_slot_dept_date (department_id, slot_date)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS appointments (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    tenant_id       BIGINT UNSIGNED NOT NULL,
-    branch_id       BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    slot_id         BIGINT UNSIGNED NOT NULL,
-    doctor_id       BIGINT UNSIGNED NOT NULL,
-    department_id   BIGINT UNSIGNED NOT NULL,
-    appointment_type ENUM('OPD','FOLLOW_UP','TELE','EMERGENCY') NOT NULL DEFAULT 'OPD',
-    status          ENUM('BOOKED','CONFIRMED','CHECKED_IN','IN_PROGRESS','COMPLETED','CANCELLED','NO_SHOW') NOT NULL DEFAULT 'BOOKED',
-    token_number    VARCHAR(10),
-    source          ENUM('WALK_IN','ONLINE','PHONE','REFERRAL') NOT NULL DEFAULT 'WALK_IN',
-    visit_reason    TEXT,
-    notes           TEXT,
-    cancelled_by    BIGINT UNSIGNED,
-    cancelled_reason VARCHAR(500),
-    booked_by       BIGINT UNSIGNED,
-    booked_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    encounter_id    BIGINT UNSIGNED,
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-    FOREIGN KEY (branch_id) REFERENCES branches(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    FOREIGN KEY (slot_id) REFERENCES appointment_slots(id),
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    INDEX idx_appt_patient (patient_id),
-    INDEX idx_appt_doctor (doctor_id),
-    INDEX idx_appt_slot (slot_id),
-    INDEX idx_appt_status (status)
-) ENGINE=InnoDB;
-
--- =============================================================================
--- SECTION 6: CLINICAL NOTES / EMR (Module 06)
--- =============================================================================
-
-CREATE TABLE IF NOT EXISTS clinical_notes (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    note_type       ENUM('SOAP','PROGRESS','DISCHARGE_SUMMARY','REFERRAL','PROCEDURE','NURSING','ICU') NOT NULL,
-    version         SMALLINT UNSIGNED NOT NULL DEFAULT 1,
-    is_current      TINYINT(1) NOT NULL DEFAULT 1,
-    subjective      TEXT,                              -- S of SOAP
-    objective       TEXT,                              -- O of SOAP
-    assessment      TEXT,                              -- A: Diagnosis/assessment
-    plan            TEXT,                              -- P: Treatment plan
-    content         LONGTEXT,                          -- generic/raw note
-    signed_by       BIGINT UNSIGNED,
-    signed_at       DATETIME,
-    amended_by      BIGINT UNSIGNED,
-    amended_at      DATETIME,
-    amendment_reason TEXT,
-    created_by      BIGINT UNSIGNED,
-    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    INDEX idx_note_encounter (encounter_id),
-    INDEX idx_note_patient (patient_id),
-    INDEX idx_note_type (note_type)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS vitals (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    recorded_by     BIGINT UNSIGNED NOT NULL,
-    recorded_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    temperature     DECIMAL(4,1),                      -- °C
-    pulse           SMALLINT UNSIGNED,                 -- bpm
-    resp_rate       TINYINT UNSIGNED,                  -- breaths/min
-    spo2            TINYINT UNSIGNED,                  -- %
-    bp_systolic     SMALLINT UNSIGNED,
-    bp_diastolic    SMALLINT UNSIGNED,
-    weight_kg       DECIMAL(5,2),
-    height_cm       DECIMAL(5,1),
-    bmi             DECIMAL(4,1),
-    gcs             TINYINT UNSIGNED,                  -- Glasgow Coma Scale
-    pain_score      TINYINT UNSIGNED,                  -- 0-10
-    rbs             DECIMAL(5,1),                      -- Random Blood Sugar
-    custom_params   JSON,                              -- extensible
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    INDEX idx_vitals_encounter (encounter_id),
-    INDEX idx_vitals_patient (patient_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS diagnoses (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    icd10_code      VARCHAR(10),
-    description     VARCHAR(500) NOT NULL,
-    type            ENUM('PRIMARY','SECONDARY','COMPLICATION','DIFFERENTIAL') NOT NULL DEFAULT 'PRIMARY',
-    status          ENUM('PROVISIONAL','CONFIRMED','RULED_OUT') NOT NULL DEFAULT 'PROVISIONAL',
-    recorded_by     BIGINT UNSIGNED,
-    recorded_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    INDEX idx_diag_encounter (encounter_id),
-    INDEX idx_diag_icd (icd10_code)
-) ENGINE=InnoDB;
-
--- =============================================================================
--- SECTION 7: MEDICATION ORDERS & PRESCRIPTIONS (Modules 06, 09, 13)
--- =============================================================================
-
-CREATE TABLE IF NOT EXISTS medication_orders (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    drug_name       VARCHAR(255) NOT NULL,
-    generic_name    VARCHAR(255),
-    drug_code       VARCHAR(50),                       -- formulary code
-    form            VARCHAR(100),                      -- tablet, syrup, etc.
-    dose            VARCHAR(100) NOT NULL,
-    dose_unit       VARCHAR(50),
-    route           ENUM('ORAL','IV','IM','SC','TOPICAL','INHALATION','OTHER') NOT NULL DEFAULT 'ORAL',
-    frequency       VARCHAR(100) NOT NULL,             -- OD, BD, TDS, SOS, etc.
-    duration_days   SMALLINT UNSIGNED,
-    start_date      DATE,
-    end_date        DATE,
-    instructions    TEXT,
-    status          ENUM('ACTIVE','HELD','DISCONTINUED','COMPLETED') NOT NULL DEFAULT 'ACTIVE',
-    is_stat         TINYINT(1) NOT NULL DEFAULT 0,     -- urgent/immediate
-    ordered_by      BIGINT UNSIGNED NOT NULL,
-    ordered_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    reviewed_by     BIGINT UNSIGNED,
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    INDEX idx_med_order_encounter (encounter_id),
-    INDEX idx_med_order_patient (patient_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS medication_administrations (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    order_id        BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    scheduled_time  DATETIME NOT NULL,
-    actual_time     DATETIME,
-    dose_given      VARCHAR(100),
-    status          ENUM('SCHEDULED','GIVEN','HELD','MISSED','REFUSED') NOT NULL DEFAULT 'SCHEDULED',
-    hold_reason     VARCHAR(500),
-    administered_by BIGINT UNSIGNED,
-    witnessed_by    BIGINT UNSIGNED,
-    notes           TEXT,
-    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (order_id) REFERENCES medication_orders(id),
-    INDEX idx_admin_order (order_id),
-    INDEX idx_admin_patient (patient_id),
-    INDEX idx_admin_time (scheduled_time)
-) ENGINE=InnoDB;
-
--- =============================================================================
--- SECTION 8: BEDS & IPD (Modules 08, 09, 10)
--- =============================================================================
-
-CREATE TABLE IF NOT EXISTS wards (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    branch_id       BIGINT UNSIGNED NOT NULL,
-    department_id   BIGINT UNSIGNED NOT NULL,
-    name            VARCHAR(200) NOT NULL,
-    code            VARCHAR(20) NOT NULL,
-    ward_type       ENUM('GENERAL','SEMI_PRIVATE','PRIVATE','ICU','NICU','PICU','HDU','EMERGENCY','OT','MATERNITY') NOT NULL,
-    floor           VARCHAR(20),
-    is_active       TINYINT(1) NOT NULL DEFAULT 1,
-    FOREIGN KEY (branch_id) REFERENCES branches(id),
-    FOREIGN KEY (department_id) REFERENCES departments(id),
-    UNIQUE KEY uq_ward_branch_code (branch_id, code),
-    INDEX idx_ward_branch (branch_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS beds (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    ward_id         BIGINT UNSIGNED NOT NULL,
-    branch_id       BIGINT UNSIGNED NOT NULL,
-    bed_number      VARCHAR(20) NOT NULL,
-    bed_type        ENUM('STANDARD','ICU','VENTILATOR','ISOLATION','MATERNITY','PEDIATRIC') NOT NULL DEFAULT 'STANDARD',
-    status          ENUM('AVAILABLE','OCCUPIED','RESERVED','UNDER_MAINTENANCE','BEING_CLEANED') NOT NULL DEFAULT 'AVAILABLE',
-    is_active       TINYINT(1) NOT NULL DEFAULT 1,
-    FOREIGN KEY (ward_id) REFERENCES wards(id),
-    FOREIGN KEY (branch_id) REFERENCES branches(id),
-    UNIQUE KEY uq_bed_ward_number (ward_id, bed_number),
-    INDEX idx_bed_status (status),
-    INDEX idx_bed_branch (branch_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS admissions (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    tenant_id       BIGINT UNSIGNED NOT NULL,
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    bed_id          BIGINT UNSIGNED NOT NULL,
-    ward_id         BIGINT UNSIGNED NOT NULL,
-    admission_type  ENUM('ELECTIVE','EMERGENCY','TRANSFER') NOT NULL DEFAULT 'ELECTIVE',
-    admission_date  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    discharge_date  DATETIME,
-    attending_doctor_id BIGINT UNSIGNED NOT NULL,
-    tariff_category VARCHAR(100),                      -- GENERAL, SEMI_PRIVATE, etc.
-    admission_notes TEXT,
-    status          ENUM('ADMITTED','TRANSFERRED','DISCHARGED','ABSCONDED','EXPIRED') NOT NULL DEFAULT 'ADMITTED',
-    admitted_by     BIGINT UNSIGNED,
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    FOREIGN KEY (bed_id) REFERENCES beds(id),
-    FOREIGN KEY (ward_id) REFERENCES wards(id),
-    INDEX idx_admission_patient (patient_id),
-    INDEX idx_admission_bed (bed_id),
-    INDEX idx_admission_status (status)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS bed_transfers (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    admission_id    BIGINT UNSIGNED NOT NULL,
-    from_bed_id     BIGINT UNSIGNED NOT NULL,
-    to_bed_id       BIGINT UNSIGNED NOT NULL,
-    reason          TEXT,
-    transferred_by  BIGINT UNSIGNED,
-    transferred_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (admission_id) REFERENCES admissions(id),
-    INDEX idx_transfer_admission (admission_id)
-) ENGINE=InnoDB;
 
 -- =============================================================================
 -- SECTION 9: DIAGNOSTIC ORDERS — LAB (Module 11)
@@ -558,8 +882,6 @@ CREATE TABLE IF NOT EXISTS lab_orders (
     barcode         VARCHAR(50),
     specimen        VARCHAR(100),
     clinical_info   TEXT,
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
     FOREIGN KEY (test_id) REFERENCES lab_tests_master(id),
     INDEX idx_lab_order_encounter (encounter_id),
     INDEX idx_lab_order_patient (patient_id),
@@ -610,8 +932,6 @@ CREATE TABLE IF NOT EXISTS radiology_orders (
     ordered_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     radiologist_id  BIGINT UNSIGNED,
     contraindications TEXT,
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
     INDEX idx_rad_order_encounter (encounter_id),
     INDEX idx_rad_order_status (status),
     INDEX idx_rad_accession (accession_number)
@@ -725,195 +1045,11 @@ CREATE TABLE IF NOT EXISTS pharmacy_dispenses (
     dispensed_by    BIGINT UNSIGNED NOT NULL,
     dispensed_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     charge_posted   TINYINT(1) NOT NULL DEFAULT 0,
-    FOREIGN KEY (order_id) REFERENCES medication_orders(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
     INDEX idx_dispense_order (order_id),
     INDEX idx_dispense_patient (patient_id)
 ) ENGINE=InnoDB;
 
--- =============================================================================
--- SECTION 12: BILLING & FINANCE (Modules 15, 16)
--- =============================================================================
-
-CREATE TABLE IF NOT EXISTS tariffs (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    tenant_id       BIGINT UNSIGNED NOT NULL,
-    branch_id       BIGINT UNSIGNED,
-    name            VARCHAR(255) NOT NULL,
-    service_code    VARCHAR(50) NOT NULL,
-    service_type    ENUM('CONSULTATION','PROCEDURE','LAB','RADIOLOGY','PHARMACY','BED','OT','NURSING','PACKAGE','OTHER') NOT NULL,
-    category        VARCHAR(100),                      -- GENERAL, SEMI_PRIVATE, etc.
-    price           DECIMAL(10,2) NOT NULL,
-    tax_percent     DECIMAL(4,2) NOT NULL DEFAULT 0.00,
-    is_active       TINYINT(1) NOT NULL DEFAULT 1,
-    effective_from  DATE NOT NULL DEFAULT (CURDATE()),
-    effective_to    DATE,
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-    INDEX idx_tariff_service (service_code),
-    INDEX idx_tariff_tenant (tenant_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS encounter_charges (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    tariff_id       BIGINT UNSIGNED,
-    service_description VARCHAR(500) NOT NULL,
-    service_type    VARCHAR(100),
-    quantity        SMALLINT UNSIGNED NOT NULL DEFAULT 1,
-    unit_price      DECIMAL(10,2) NOT NULL,
-    discount_percent DECIMAL(5,2) NOT NULL DEFAULT 0.00,
-    discount_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-    tax_amount      DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-    net_amount      DECIMAL(10,2) NOT NULL,
-    reference_type  VARCHAR(100),
-    reference_id    BIGINT UNSIGNED,
-    is_billable     TINYINT(1) NOT NULL DEFAULT 1,
-    posted_by       BIGINT UNSIGNED NOT NULL,
-    posted_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    INDEX idx_charge_encounter (encounter_id),
-    INDEX idx_charge_patient (patient_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS invoices (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    tenant_id       BIGINT UNSIGNED NOT NULL,
-    branch_id       BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    invoice_number  VARCHAR(50) NOT NULL,
-    invoice_date    DATE NOT NULL DEFAULT (CURDATE()),
-    invoice_type    ENUM('ADVANCE','INTERIM','FINAL','CREDIT_NOTE') NOT NULL DEFAULT 'FINAL',
-    status          ENUM('DRAFT','ISSUED','PARTIALLY_PAID','PAID','CANCELLED','REFUNDED') NOT NULL DEFAULT 'DRAFT',
-    subtotal        DECIMAL(12,2) NOT NULL,
-    discount_total  DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    tax_total       DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    gross_total     DECIMAL(12,2) NOT NULL,
-    paid_amount     DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    balance_due     DECIMAL(12,2) GENERATED ALWAYS AS (gross_total - paid_amount) STORED,
-    payer_type      ENUM('SELF','INSURANCE','CORPORATE','GOVERNMENT') NOT NULL DEFAULT 'SELF',
-    insurance_id    BIGINT UNSIGNED,
-    generated_by    BIGINT UNSIGNED,
-    cancelled_by    BIGINT UNSIGNED,
-    cancel_reason   VARCHAR(500),
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    UNIQUE KEY uq_invoice_number (tenant_id, invoice_number),
-    INDEX idx_invoice_patient (patient_id),
-    INDEX idx_invoice_status (status)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS payments (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    invoice_id      BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    amount          DECIMAL(12,2) NOT NULL,
-    payment_method  ENUM('CASH','CARD','UPI','NETBANKING','CHEQUE','INSURANCE','DD','WALLET') NOT NULL,
-    payment_reference VARCHAR(255),
-    payment_date    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    status          ENUM('SUCCESS','PENDING','FAILED','REFUNDED') NOT NULL DEFAULT 'SUCCESS',
-    idempotency_key VARCHAR(255) NOT NULL UNIQUE,       -- prevent duplicate charges
-    collected_by    BIGINT UNSIGNED NOT NULL,
-    notes           TEXT,
-    FOREIGN KEY (invoice_id) REFERENCES invoices(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    INDEX idx_payment_invoice (invoice_id),
-    INDEX idx_payment_patient (patient_id),
-    INDEX idx_payment_date (payment_date)
-) ENGINE=InnoDB;
-
--- =============================================================================
--- SECTION 13: INSURANCE / TPA (Module 16)
--- =============================================================================
-
-CREATE TABLE IF NOT EXISTS insurance_payers (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    tenant_id       BIGINT UNSIGNED NOT NULL,
-    name            VARCHAR(255) NOT NULL,
-    payer_type      ENUM('TPA','INSURER','GOVERNMENT','CORPORATE') NOT NULL,
-    code            VARCHAR(50),
-    contact_name    VARCHAR(200),
-    contact_email   VARCHAR(255),
-    contact_phone   VARCHAR(20),
-    is_active       TINYINT(1) NOT NULL DEFAULT 1,
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS insurance_claims (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    tenant_id       BIGINT UNSIGNED NOT NULL,
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    payer_id        BIGINT UNSIGNED NOT NULL,
-    policy_number   VARCHAR(100),
-    policy_holder   VARCHAR(200),
-    preauth_number  VARCHAR(100),
-    preauth_amount  DECIMAL(12,2),
-    claimed_amount  DECIMAL(12,2),
-    approved_amount DECIMAL(12,2),
-    settled_amount  DECIMAL(12,2),
-    status          ENUM('ELIGIBILITY_VERIFIED','PREAUTH_REQUESTED','PREAUTH_APPROVED','PREAUTH_DENIED','CLAIM_SUBMITTED','QUERY_RAISED','SETTLED','PARTIALLY_SETTLED','REJECTED','APPEALED') NOT NULL DEFAULT 'ELIGIBILITY_VERIFIED',
-    submission_date DATE,
-    settlement_date DATE,
-    rejection_reason TEXT,
-    documents       JSON,                              -- list of document URLs
-    handled_by      BIGINT UNSIGNED,
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    FOREIGN KEY (payer_id) REFERENCES insurance_payers(id),
-    INDEX idx_claim_encounter (encounter_id),
-    INDEX idx_claim_status (status)
-) ENGINE=InnoDB;
-
--- =============================================================================
--- SECTION 14: OPERATION THEATRE (Module 14)
--- =============================================================================
-
-CREATE TABLE IF NOT EXISTS operation_theatres (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    branch_id       BIGINT UNSIGNED NOT NULL,
-    name            VARCHAR(100) NOT NULL,
-    code            VARCHAR(20) NOT NULL,
-    speciality      VARCHAR(100),
-    is_active       TINYINT(1) NOT NULL DEFAULT 1,
-    FOREIGN KEY (branch_id) REFERENCES branches(id),
-    UNIQUE KEY uq_ot_branch_code (branch_id, code)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS surgery_schedules (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid            CHAR(36) NOT NULL UNIQUE DEFAULT (UUID()),
-    encounter_id    BIGINT UNSIGNED NOT NULL,
-    patient_id      BIGINT UNSIGNED NOT NULL,
-    theatre_id      BIGINT UNSIGNED NOT NULL,
-    procedure_name  VARCHAR(500) NOT NULL,
-    icd10_procedure VARCHAR(10),
-    surgeon_id      BIGINT UNSIGNED NOT NULL,
-    anesthetist_id  BIGINT UNSIGNED,
-    anesthesia_type ENUM('GENERAL','REGIONAL','LOCAL','SPINAL','EPIDURAL') NOT NULL DEFAULT 'GENERAL',
-    scheduled_date  DATE NOT NULL,
-    start_time      TIME NOT NULL,
-    end_time        TIME,
-    status          ENUM('REQUESTED','SCHEDULED','CONSENT_OBTAINED','IN_PROGRESS','COMPLETED','CANCELLED','POSTPONED') NOT NULL DEFAULT 'REQUESTED',
-    consent_obtained TINYINT(1) NOT NULL DEFAULT 0,
-    safety_checklist_done TINYINT(1) NOT NULL DEFAULT 0,
-    implants_used   JSON,
-    team_members    JSON,
-    post_op_notes   TEXT,
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    FOREIGN KEY (theatre_id) REFERENCES operation_theatres(id),
-    INDEX idx_surgery_theatre_date (theatre_id, scheduled_date),
-    INDEX idx_surgery_patient (patient_id)
-) ENGINE=InnoDB;
+-- SECTION 12..14 (Billing, Insurance, OT) included in JPA-aligned DDL above
 
 -- =============================================================================
 -- SECTION 15: BLOOD BANK (Module 24)
@@ -1135,7 +1271,6 @@ CREATE TABLE IF NOT EXISTS housekeeping_tasks (
     bed_id          BIGINT UNSIGNED,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (branch_id) REFERENCES branches(id),
-    FOREIGN KEY (bed_id) REFERENCES beds(id),
     INDEX idx_hk_status (status),
     INDEX idx_hk_bed (bed_id)
 ) ENGINE=InnoDB;
@@ -1178,8 +1313,6 @@ CREATE TABLE IF NOT EXISTS diet_orders (
     effective_from  DATE NOT NULL,
     effective_to    DATE,
     status          ENUM('ACTIVE','MODIFIED','DISCONTINUED') NOT NULL DEFAULT 'ACTIVE',
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    FOREIGN KEY (encounter_id) REFERENCES encounters(id),
     INDEX idx_diet_patient (patient_id)
 ) ENGINE=InnoDB;
 

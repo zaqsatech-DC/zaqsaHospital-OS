@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import AppShell from './components/AppShell';
@@ -7,8 +7,13 @@ import PublicHomePage from './pages/PublicHomePage';
 import PublicAboutPage from './pages/PublicAboutPage';
 import PublicDoctorsPage from './pages/PublicDoctorsPage';
 import PublicDepartmentsPage from './pages/PublicDepartmentsPage';
+import PublicLocationsPage from './pages/PublicLocationsPage';
+import PublicContactPage from './pages/PublicContactPage';
 import LoginPage from './pages/LoginPage';
 import PublicBookPage from './pages/PublicBookPage';
+import PublicGetTokenPage from './pages/PublicGetTokenPage';
+import PublicTrackTokenPage from './pages/PublicTrackTokenPage';
+import PublicDisplayPage from './pages/PublicDisplayPage';
 import DashboardPage from './pages/DashboardPage';
 import PatientsPage from './pages/PatientsPage';
 import AppointmentsPage from './pages/AppointmentsPage';
@@ -39,7 +44,7 @@ const queryClient = new QueryClient({
 
 function RoleGuard({ path, children }: { path: string; children: React.ReactNode }) {
   const { user } = useAuth();
-  const backTarget = isSuperAdminRole(user?.roles) ? '/superadmin' : '/dashboard';
+  const backTarget = isSuperAdminRole(user?.roles) ? '/app/superadmin' : '/app/dashboard';
 
   if (!canAccessRoute(user?.roles, path)) {
     return (
@@ -80,7 +85,12 @@ function RoleGuard({ path, children }: { path: string; children: React.ReactNode
 
 function DefaultRedirect() {
   const { user } = useAuth();
-  return <Navigate to={isSuperAdminRole(user?.roles) ? '/superadmin' : '/dashboard'} replace />;
+  return <Navigate to={isSuperAdminRole(user?.roles) ? '/app/superadmin' : '/app/dashboard'} replace />;
+}
+
+function StaffRedirect({ to }: { to: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={`${to}${search}${hash}`} replace />;
 }
 
 function AppRoutes() {
@@ -92,16 +102,41 @@ function AppRoutes() {
       <Route path="/doctors" element={<PublicDoctorsPage />} />
       <Route path="/doctors/:id" element={<PublicDoctorsPage />} />
       <Route path="/departments" element={<PublicDepartmentsPage />} />
+      <Route path="/departments/:id" element={<PublicDepartmentsPage />} />
+      <Route path="/locations" element={<PublicLocationsPage />} />
+      <Route path="/contact" element={<PublicContactPage />} />
+      <Route path="/token" element={<PublicGetTokenPage />} />
+      <Route path="/track" element={<PublicTrackTokenPage />} />
+      <Route path="/display/:doctorId" element={<PublicDisplayPage />} />
       <Route path="/book" element={<PublicBookPage />} />
       <Route path="/login" element={<LoginPage />} />
 
-      {/* Protected Staff & Super Admin OS Routes */}
+      {/* Legacy root staff URLs → redirect to /app/... (preserving query/hash) */}
+      <Route path="/superadmin" element={<StaffRedirect to="/app/superadmin" />} />
+      <Route path="/dashboard" element={<StaffRedirect to="/app/dashboard" />} />
+      <Route path="/patients" element={<StaffRedirect to="/app/patients" />} />
+      <Route path="/appointments" element={<StaffRedirect to="/app/appointments" />} />
+      <Route path="/emr" element={<StaffRedirect to="/app/emr" />} />
+      <Route path="/billing" element={<StaffRedirect to="/app/billing" />} />
+      <Route path="/ipd" element={<StaffRedirect to="/app/ipd" />} />
+      <Route path="/pharmacy" element={<StaffRedirect to="/app/pharmacy" />} />
+      <Route path="/lab" element={<StaffRedirect to="/app/lab" />} />
+      <Route path="/radiology" element={<StaffRedirect to="/app/radiology" />} />
+      <Route path="/inventory" element={<StaffRedirect to="/app/inventory" />} />
+      <Route path="/hr" element={<StaffRedirect to="/app/hr" />} />
+      <Route path="/attendance" element={<StaffRedirect to="/app/attendance" />} />
+      <Route path="/reports" element={<StaffRedirect to="/app/reports" />} />
+      <Route path="/admin/org" element={<StaffRedirect to="/app/admin/org" />} />
+      <Route path="/admin" element={<StaffRedirect to="/app/admin" />} />
+
+      {/* Protected Staff & Super Admin OS Routes (/app/...) */}
       <Route element={<ProtectedRoute />}>
         <Route
-          path="/*"
+          path="/app/*"
           element={
             <AppShell>
               <Routes>
+                <Route index element={<DefaultRedirect />} />
                 <Route path="superadmin"   element={<RoleGuard path="/superadmin"><SuperAdminPage /></RoleGuard>} />
                 <Route path="dashboard"    element={<DashboardPage />} />
                 <Route path="patients"     element={<RoleGuard path="/patients"><PatientsPage /></RoleGuard>} />

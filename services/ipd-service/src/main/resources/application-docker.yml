@@ -1,14 +1,14 @@
 spring:
   datasource:
-    url: jdbc:mysql://mysql:3306/zaqsa_ipd?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-    username: ${MYSQL_USER:zaqsa_user}
-    password: ${MYSQL_PASSWORD:zaqsa_pass}
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://mysql:3306/zaqsa_ipd?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true}
+    username: ${SPRING_DATASOURCE_USERNAME:${MYSQL_USER:}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${MYSQL_PASSWORD:}}
 
   rabbitmq:
-    host: rabbitmq
-    port: 5672
-    username: ${RABBITMQ_USER:guest}
-    password: ${RABBITMQ_PASSWORD:guest}
+    host: ${RABBITMQ_HOST:rabbitmq}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:}
+    password: ${RABBITMQ_PASSWORD:}
 
 logging:
   level:

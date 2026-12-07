@@ -64,6 +64,22 @@ public final class SuperAdminDtos {
         private String address;
         private String countryCode;
         private String timezone;
+        private Boolean queueMode;
+        private Integer queueOpeningMinutesBefore;
+        private Boolean isDemo;
+        private Boolean demoIgnoreSessionHours;
+        private String tagline;
+        private String aboutText;
+        private String heroHeadline;
+        private String heroSubline;
+        private String heroImageUrl;
+        private String campusImageUrl;
+        private String logoUrl;
+        private Integer establishedYear;
+        private List<String> facilities;
+        private String emergencyPhone;
+        private String bookingPhone;
+        private String admissionPhone;
         private long branchCount;
         private long userCount;
         private SubscriptionDto subscription;
@@ -115,6 +131,9 @@ public final class SuperAdminDtos {
         private String notes;
         private Boolean applyPlanDefaults;
         private Map<String, Boolean> features;
+        private Boolean queueMode;
+        private Integer queueOpeningMinutesBefore;
+        private String timezone;
     }
 
     @Data @Builder @NoArgsConstructor @AllArgsConstructor
@@ -124,7 +143,22 @@ public final class SuperAdminDtos {
         private String tenantStatus;
         private String planCode;
         private String subscriptionStatus;
+        private Boolean queueMode;
+        private Integer queueOpeningMinutesBefore;
+        private String timezone;
+        private Boolean isDemo;
+        private Boolean demoIgnoreSessionHours;
         private List<String> enabledFeatures;
         private Map<String, Boolean> featureMap;
+    }
+
+    @Data @Builder @NoArgsConstructor @AllArgsConstructor
+    public static class QueueSettingsDto {
+        private Long tenantId;
+        private Boolean queueMode;
+        private Integer queueOpeningMinutesBefore;
+        private String timezone;
+        private Boolean isDemo;
+        private Boolean demoIgnoreSessionHours;
     }
 }

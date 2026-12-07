@@ -39,7 +39,7 @@ export default defineConfig({
         name: 'ZAQSA Hospital OS',
         short_name: 'ZAQSA OS',
         description: 'Hospital Operating System — Clinical, ERP, and Analytics Platform',
-        theme_color: '#123a34',
+        theme_color: '#8c173c',
         background_color: '#ffffff',
         display: 'standalone',
         start_url: '/',

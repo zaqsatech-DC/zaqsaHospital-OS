@@ -46,6 +46,12 @@ public class Branch {
     @Column(name = "email", length = 255)
     private String email;
 
+    @Column(name = "area", length = 120)
+    private String area;
+
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
+
     @Column(name = "bed_capacity", nullable = false, columnDefinition = "SMALLINT UNSIGNED")
     @Builder.Default
     private Short bedCapacity = 0;

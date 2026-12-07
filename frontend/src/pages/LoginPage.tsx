@@ -3,9 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { AlertCircle, Calendar, ArrowLeft } from 'lucide-react';
 import { ZaqsaLogo } from '../components/ZaqsaLogo';
+import { usePublicHospital } from '../public/usePublicData';
 
 export default function LoginPage() {
   const { login } = useAuth();
+  const { data: hospitalData } = usePublicHospital();
+  const queueMode = Boolean(hospitalData?.hospital?.queueMode);
   const navigate = useNavigate();
   const [form, setForm] = useState({ username: '', password: '', tenantId: '1', mfaCode: '' });
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -19,9 +22,9 @@ export default function LoginPage() {
     try {
       const loggedUser = await login(form.username, form.password, Number(form.tenantId), form.mfaCode || undefined);
       if (loggedUser?.roles?.includes('SUPER_ADMIN')) {
-        navigate('/superadmin');
+        navigate('/app/superadmin');
       } else {
-        navigate('/dashboard');
+        navigate('/app/dashboard');
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.message === 'MFA_REQUIRED') {
@@ -151,10 +154,19 @@ export default function LoginPage() {
               <p className="text-xs m-0" style={{ color: 'var(--muted)' }}>
                 New or returning patient?
               </p>
-              <Link to="/book" className="btn ghost w-full text-[13px]">
+              <Link to={queueMode ? '/token' : '/book'} className="btn ghost w-full text-[13px]">
                 <Calendar size={16} strokeWidth={1.75} />
-                <span>Patient Self-Registration &amp; Book Appointment</span>
+                <span>
+                  {queueMode
+                    ? 'Patient Self-Registration & Get a Token'
+                    : 'Patient Self-Registration & Book Appointment'}
+                </span>
               </Link>
+              {queueMode && (
+                <Link to="/track" className="link text-xs inline-flex justify-center">
+                  Already have a token? Track live
+                </Link>
+              )}
             </div>
           </section>
 

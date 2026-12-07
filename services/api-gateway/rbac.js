@@ -58,7 +58,16 @@ const RBAC_RULES = [
   { prefix: '/patients',          methods: ['POST', 'PUT', 'PATCH', 'DELETE'], roles: [...ADMIN, 'RECEPTIONIST', 'NURSE', 'EMERGENCY', 'ICU_STAFF', 'OT_COORDINATOR', ...CLINICAL_LEAD] },
   { prefix: '/patients',          methods: ['GET'],                  roles: [...ADMIN, 'OWNER', 'RECEPTIONIST', 'NURSE', 'EMERGENCY', 'ICU_STAFF', 'OT_COORDINATOR', 'PHARMACIST', 'LAB_TECH', 'RADIOLOGIST', 'BILLING', 'CLAIMS', ...CLINICAL_LEAD, 'PATIENT'] },
 
-  // Module 05: Appointments & Slots
+  // Module 05: Appointments, Slots & OPD Token Queue
+  { prefix: '/queue/public',      roles: [] },
+  { prefix: '/queue/demo/reset',  methods: ['POST'], roles: [...ADMIN, 'RECEPTIONIST', 'NURSE', ...CLINICAL_LEAD] },
+  { prefix: '/queue/timings',     methods: ['PUT', 'POST', 'DELETE'], roles: [...ADMIN, 'SUPER_ADMIN', ...CLINICAL_LEAD] },
+  { prefix: '/queue/timings',     methods: ['GET'], roles: ['*'] },
+  { prefix: '/queue/tokens',      pattern: /^\/queue\/tokens\/\d+\/(call|complete|skip|recall)$/, methods: ['POST'], roles: [...ADMIN, ...CLINICAL_LEAD, 'NURSE'] },
+  { prefix: '/queue/doctors',     pattern: /^\/queue\/doctors\/\d+\/(complete-and-call-next|session)$/, methods: ['POST'], roles: [...ADMIN, ...CLINICAL_LEAD, 'NURSE'] },
+  { prefix: '/queue/tokens',      pattern: /^\/queue\/tokens\/\d+\/cancel$/, methods: ['POST'], roles: [...ADMIN, 'RECEPTIONIST', ...CLINICAL_LEAD, 'NURSE'] },
+  { prefix: '/queue/tokens',      methods: ['POST'], roles: [...ADMIN, 'RECEPTIONIST', ...CLINICAL_LEAD, 'NURSE'] },
+  { prefix: '/queue',             methods: ['GET'], roles: [...ADMIN, 'OWNER', 'RECEPTIONIST', 'NURSE', 'EMERGENCY', ...CLINICAL_LEAD] },
   { prefix: '/slots',             methods: ['POST', 'DELETE', 'PUT'], roles: [...ADMIN, 'RECEPTIONIST', ...CLINICAL_LEAD] },
   { prefix: '/slots',             methods: ['GET'],                   roles: ['*'] },
   { prefix: '/appointments',      roles: [...ADMIN, 'RECEPTIONIST', 'NURSE', 'EMERGENCY', ...CLINICAL_LEAD, 'PATIENT'] },
@@ -112,6 +121,7 @@ function authorize(req, res, next) {
 
   for (const rule of RBAC_RULES) {
     if (!path.startsWith(rule.prefix)) continue;
+    if (rule.pattern && !rule.pattern.test(path)) continue;
     if (rule.methods && !rule.methods.includes(method)) continue;
 
     if (rule.roles.includes('*')) return next();
