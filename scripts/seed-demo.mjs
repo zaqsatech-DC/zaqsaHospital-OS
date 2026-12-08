@@ -923,11 +923,13 @@ async function main() {
     throw new Error('MYSQL_PASSWORD is required (set in .env or environment).');
   }
 
+  const useSsl = /^(1|true|yes|required)$/i.test(String(process.env.MYSQL_SSL || '').trim());
   const conn = await mysql.createConnection({
     host: process.env.MYSQL_HOST || '127.0.0.1',
     port: Number(process.env.MYSQL_PORT || 3307),
     user: process.env.MYSQL_USER || 'zaqsa',
     password: mysqlPassword,
+    ...(useSsl ? { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true } } : {}),
     multipleStatements: false,
   });
 
