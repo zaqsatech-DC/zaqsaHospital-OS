@@ -22,6 +22,8 @@ services:
         sync: false
       - key: SPRING_DATASOURCE_PASSWORD
         sync: false
+      - key: SPRING_JPA_DATABASE_PLATFORM
+        value: org.hibernate.dialect.MySQLDialect
       - key: JPA_DDL_AUTO
         value: update
       - key: JWT_SECRET
