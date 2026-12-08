@@ -1,0 +1,46 @@
+# Render Blueprint for ZAQSA Hospital OS unified backend (hospital-core)
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: zaqsa-hospital-core
+    runtime: docker
+    plan: free
+    dockerfilePath: ./services/hospital-core/Dockerfile
+    dockerContext: ./services/hospital-core
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: NODE_ENV
+        value: production
+      - key: JAVA_OPTS
+        value: "-XX:+UseSerialGC -Xmx256m -XX:MaxMetaspaceSize=160m -Xss256k -Duser.timezone=Asia/Kolkata"
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: JPA_DDL_AUTO
+        value: update
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: RABBITMQ_ENABLED
+        value: "false"
+      - key: RABBITMQ_AUTO_DECLARE
+        value: "false"
+      - key: ACTUATOR_EXPOSURE
+        value: health
+      - key: ACTUATOR_HEALTH_DETAILS
+        value: never
+      - key: PUBLIC_DEFAULT_TENANT_ID
+        value: "1"
+      - key: SUPERADMIN_BOOTSTRAP_EMAIL
+        sync: false
+      - key: SUPERADMIN_BOOTSTRAP_PASSWORD
+        sync: false
