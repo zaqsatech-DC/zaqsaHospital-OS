@@ -35,18 +35,30 @@ public class MinioConfig {
     private String radiologyBucket = "zaqsa-radiology";
     private String region = "us-east-1";
 
+    public boolean isConfigured() {
+        return accessKey != null && !accessKey.isBlank() && secretKey != null && !secretKey.isBlank();
+    }
+
     @Bean
     public MinioClient minioClient() {
         String resolvedEndpoint = (endpoint == null || endpoint.isBlank()) ? "http://localhost:9000" : endpoint;
-        String resolvedAccessKey = (accessKey == null) ? "" : accessKey;
-        String resolvedSecretKey = (secretKey == null) ? "" : secretKey;
+        if (!isConfigured()) {
+            log.warn("MinIO/S3 credentials are not configured; file upload/download features will be disabled until MINIO_ACCESS_KEY and MINIO_SECRET_KEY are set.");
+            return MinioClient.builder()
+                    .endpoint(resolvedEndpoint)
+                    .credentials("unconfigured", "unconfigured")
+                    .build();
+        }
         return MinioClient.builder()
                 .endpoint(resolvedEndpoint)
-                .credentials(resolvedAccessKey, resolvedSecretKey)
+                .credentials(accessKey, secretKey)
                 .build();
     }
 
     public String uploadObject(MinioClient client, String bucket, String objectKey, byte[] content, String contentType) {
+        if (!isConfigured()) {
+            throw new IllegalStateException("Object storage (MinIO/S3) is not configured.");
+        }
         String targetBucket = resolveBucket(bucket);
         try {
             boolean exists = client.bucketExists(BucketExistsArgs.builder().bucket(targetBucket).build());
@@ -71,6 +83,9 @@ public class MinioConfig {
     }
 
     public byte[] downloadObject(MinioClient client, String bucket, String objectKey) {
+        if (!isConfigured()) {
+            throw new IllegalStateException("Object storage (MinIO/S3) is not configured.");
+        }
         String targetBucket = resolveBucket(bucket);
         try (InputStream is = client.getObject(
                 GetObjectArgs.builder()
@@ -84,6 +99,9 @@ public class MinioConfig {
     }
 
     public void deleteObject(MinioClient client, String bucket, String objectKey) {
+        if (!isConfigured()) {
+            return;
+        }
         String targetBucket = resolveBucket(bucket);
         try {
             client.removeObject(
